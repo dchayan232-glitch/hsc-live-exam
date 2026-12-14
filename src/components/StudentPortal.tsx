@@ -13,8 +13,19 @@ import {
   BookOpen,
   AlertCircle,
 } from 'lucide-react';
-import { ExamDocument, SUBJECTS, SUBJECT_MAP, StudentInfo, SubjectCode } from '../types/exam';
-import { toBanglaDigits } from '../utils/examEngine';
+import {
+  ExamDocument,
+  SUBJECTS,
+  StudentInfo,
+  SubjectCode,
+  SubjectInfo,
+  getSubjectMeta,
+} from '../types/exam';
+import {
+  formatDurationLabelBn,
+  getOverallExamSeconds,
+  toBanglaDigits,
+} from '../utils/examEngine';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface StudentPortalProps {
@@ -23,7 +34,7 @@ interface StudentPortalProps {
   onStartExam: (exam: ExamDocument, student: StudentInfo) => void;
 }
 
-const SUBJECT_ICONS: Record<SubjectCode, React.FC<{ className?: string }>> = {
+const SUBJECT_ICONS: Record<string, React.FC<{ className?: string }>> = {
   Physics: Atom,
   Chemistry: FlaskConical,
   Zoology: Bug,
@@ -41,26 +52,36 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
 
   const activeExams = useMemo(() => exams.filter((e) => e.isActive), [exams]);
 
-  const countsBySubject = useMemo(() => {
-    const map: Record<SubjectCode, number> = {
-      Physics: 0,
-      Chemistry: 0,
-      Zoology: 0,
-      Botany: 0,
-      Math: 0,
-      ICT: 0,
-    };
+  const displaySubjects = useMemo<SubjectInfo[]>(() => {
+    const list: SubjectInfo[] = [...SUBJECTS];
+    const seen = new Set(SUBJECTS.map((s) => s.code.toLowerCase()));
     activeExams.forEach((e) => {
-      if (map[e.subject] !== undefined) {
-        map[e.subject] += 1;
+      const meta = getSubjectMeta(e.subject);
+      const key = meta.code.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(meta);
       }
     });
-    return map;
+    return list;
   }, [activeExams]);
+
+  const countsBySubject = useMemo(() => {
+    const map: Record<string, number> = {};
+    displaySubjects.forEach((s) => {
+      map[s.code] = 0;
+    });
+    activeExams.forEach((e) => {
+      const meta = getSubjectMeta(e.subject);
+      map[meta.code] = (map[meta.code] ?? 0) + 1;
+    });
+    return map;
+  }, [activeExams, displaySubjects]);
 
   const subjectExams = useMemo(() => {
     if (!selectedSubject) return [];
-    return activeExams.filter((e) => e.subject === selectedSubject);
+    const selectedMeta = getSubjectMeta(selectedSubject).code.toLowerCase();
+    return activeExams.filter((e) => getSubjectMeta(e.subject).code.toLowerCase() === selectedMeta);
   }, [activeExams, selectedSubject]);
 
   const handleSubmitStart = (e: React.FormEvent) => {
@@ -84,7 +105,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
 
   // Step 3: Student Registration & Strict Exam Rules Briefing
   if (selectedExam) {
-    const subj = SUBJECT_MAP[selectedExam.subject];
+    const subj = getSubjectMeta(selectedExam.subject);
+    const totalDurationLabel = formatDurationLabelBn(
+      getOverallExamSeconds(selectedExam.questions.length)
+    );
     return (
       <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
         <button
@@ -105,7 +129,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
             <span aria-hidden="true">·</span>
             <span>{toBanglaDigits(selectedExam.questions.length)}টি এমসিকিউ</span>
             <span aria-hidden="true">·</span>
-            <span>২০ মিনিট লাইভ পরীক্ষা</span>
+            <span>{totalDurationLabel} লাইভ পরীক্ষা</span>
           </div>
 
           <h1 className="mt-2 text-xl font-bold leading-snug text-slate-900 sm:text-2xl text-balance">
@@ -121,11 +145,14 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
             <ul className="mt-3 grid grid-cols-1 gap-2.5 text-sm text-slate-600 sm:grid-cols-2">
               <li className="flex items-start gap-2">
                 <span className="text-xs font-bold text-blue-700 tabular-nums pt-0.5">০১.</span>
-                <span>মোট {toBanglaDigits(selectedExam.questions.length)}টি প্রশ্ন এবং সর্বমোট সময় ২০ মিনিট।</span>
+                <span>
+                  মোট {toBanglaDigits(selectedExam.questions.length)}টি প্রশ্ন এবং সর্বমোট সময়{' '}
+                  {totalDurationLabel}।
+                </span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-xs font-bold text-blue-700 tabular-nums pt-0.5">০২.</span>
-                <span>প্রতি প্রশ্নে ৪০ সেকেন্ড সময়। দ্রুত উত্তর দিলে বেঁচে যাওয়া সময় বোনাস টাইম ব্যাংকে জমা হবে।</span>
+                <span>প্রতি প্রশ্নে ৩০ সেকেন্ড সময়। দ্রুত উত্তর দিলে বেঁচে যাওয়া সময় বোনাস টাইম ব্যাংকে জমা হবে।</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-xs font-bold text-blue-700 tabular-nums pt-0.5">০৩.</span>
@@ -203,8 +230,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
 
   // Step 2: Chapter Exam Selection for Selected Subject
   if (selectedSubject) {
-    const subj = SUBJECT_MAP[selectedSubject];
-    const SubjIcon = SUBJECT_ICONS[selectedSubject];
+    const subj = getSubjectMeta(selectedSubject);
+    const SubjIcon = SUBJECT_ICONS[subj.code] ?? BookOpen;
 
     return (
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
@@ -220,13 +247,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
 
           {/* Quick Subject Switcher */}
           <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
-            {SUBJECTS.map((s) => (
+            {displaySubjects.map((s) => (
               <button
                 key={s.code}
                 type="button"
                 onClick={() => setSelectedSubject(s.code)}
                 className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  selectedSubject === s.code
+                  selectedSubject.toLowerCase() === s.code.toLowerCase()
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -276,14 +303,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
                       {toBanglaDigits(exam.questions.length)} MCQ
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>২০ মিনিট</span>
+                    <span>
+                      {formatDurationLabelBn(getOverallExamSeconds(exam.questions.length))}
+                    </span>
                   </div>
                   <h2 className="mt-2 text-lg font-bold leading-snug text-slate-900">
                     {exam.examTitle}
                   </h2>
                   <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
                     <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                    <span>প্রশ্নপ্রতি ৪০ সেকেন্ড + বোনাস টাইম ব্যাংক · এককালীন অপশন লক</span>
+                    <span>প্রশ্নপ্রতি ৩০ সেকেন্ড + বোনাস টাইম ব্যাংক · এককালীন অপশন লক</span>
                   </p>
                 </div>
 
@@ -318,7 +347,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
             বিষয় নির্বাচন করে আপনার লাইভ এমসিকিউ পরীক্ষা শুরু করুন
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-600 sm:text-base">
-            প্রতিটি পরীক্ষায় ৩০টি প্রশ্ন, প্রশ্নপ্রতি ৪০ সেকেন্ড ও বোনাস টাইম ব্যাংক, এককালীন অপশন লক এবং জমা দেওয়ার পর ১০-পয়েন্টের পূর্ণাঙ্গ বাংলা বিশ্লেষণ রিপোর্ট।
+            প্রতিটি পরীক্ষায় প্রশ্নপ্রতি ৩০ সেকেন্ড ও প্রশ্নসংখ্যা অনুযায়ী স্বয়ংক্রিয় মোট সময়, বোনাস টাইম ব্যাংক, এককালীন অপশন লক এবং জমা দেওয়ার পর ১০-পয়েন্টের পূর্ণাঙ্গ বাংলা বিশ্লেষণ রিপোর্ট।
           </p>
         </div>
 
@@ -327,11 +356,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
         </div>
       </section>
 
-      {/* 6 Subject Selection Grid */}
+      {/* Subject Selection Grid */}
       <section aria-labelledby="subjects-heading" className="mt-8">
         <div className="flex items-baseline justify-between gap-4">
           <h2 id="subjects-heading" className="text-base font-bold text-slate-900 sm:text-lg">
-            বিষয়সমূহ (৬টি বিষয়)
+            বিষয়সমূহ ({toBanglaDigits(displaySubjects.length)}টি বিষয়)
           </h2>
           <span className="text-xs font-medium text-slate-500 tabular-nums">
             মোট {toBanglaDigits(activeExams.length)}টি সক্রিয় পরীক্ষা
@@ -349,9 +378,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
           </div>
         ) : (
           <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {SUBJECTS.map((subj) => {
-              const Icon = SUBJECT_ICONS[subj.code];
-              const count = countsBySubject[subj.code];
+            {displaySubjects.map((subj) => {
+              const Icon = SUBJECT_ICONS[subj.code] ?? BookOpen;
+              const count = countsBySubject[subj.code] ?? 0;
               return (
                 <button
                   key={subj.code}

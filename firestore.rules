@@ -42,14 +42,14 @@ service cloud.firestore {
     }
 
     function isValidSubject(subject) {
-      return subject is string && subject in ['Physics', 'Chemistry', 'Zoology', 'Botany', 'Math', 'ICT'];
+      return subject is string && subject.size() >= 1 && subject.size() <= 80;
     }
 
     function isValidQuestionItem(item) {
       return item is map &&
         item.keys().hasAll(['id', 'topic', 'difficulty', 'source', 'question', 'options', 'answer', 'explanation']) &&
         item.keys().hasOnly(['id', 'topic', 'difficulty', 'source', 'question', 'options', 'answer', 'explanation']) &&
-        item.id is int && item.id >= 1 && item.id <= 100 &&
+        item.id is int && item.id >= 1 && item.id <= 10000 &&
         item.topic is string && item.topic.size() <= 200 &&
         item.difficulty is string && item.difficulty.size() <= 40 &&
         item.source is string && item.source.size() <= 200 &&
@@ -79,8 +79,8 @@ service cloud.firestore {
         (!('chapter' in data) || (data.chapter is string && data.chapter.size() <= 150)) &&
         data.isActive is bool &&
         data.sourceType is string && data.sourceType in ['ai', 'json', 'seed'] &&
-        data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 60 &&
-        data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 60 &&
+        data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 5000 &&
+        data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 5000 &&
         data.questions.size() == data.questionCount &&
         isValidQuestionItem(data.questions[0]) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
@@ -150,7 +150,6 @@ service cloud.firestore {
       allow create: if isEmailVerified() &&
         isValidId(subjectId) &&
         isValidKnowledgeBase(incoming()) &&
-        incoming().subject == subjectId &&
         isAdmin();
 
       allow update: if isEmailVerified() &&

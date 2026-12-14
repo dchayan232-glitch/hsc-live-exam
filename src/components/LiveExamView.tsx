@@ -123,7 +123,7 @@ export const LiveExamView: React.FC<LiveExamViewProps> = ({ exam, student, onCom
       {/* Compact Sticky Exam HUD (strictly < 15% mobile viewport height) */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
-          {/* Overall 20:00 Timer */}
+          {/* Dynamic Overall Timer (30s * totalQuestions) */}
           <div className="flex items-center gap-3 sm:gap-5">
             <div
               className={`flex items-center gap-1.5 text-sm font-bold tabular-nums sm:text-base ${
@@ -195,7 +195,7 @@ export const LiveExamView: React.FC<LiveExamViewProps> = ({ exam, student, onCom
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
-            {/* Per-question header & 40s timer bar */}
+            {/* Per-question header & 30s timer bar */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-600">
                 <span className="font-bold text-slate-900 tabular-nums">
@@ -347,7 +347,7 @@ export const LiveExamView: React.FC<LiveExamViewProps> = ({ exam, student, onCom
           </div>
         </section>
 
-        {/* Desktop 1-30 Navigator Sidebar */}
+        {/* Desktop Question Navigator Sidebar */}
         <aside className="hidden lg:block">
           <div className="sticky top-20 rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between">
@@ -357,7 +357,7 @@ export const LiveExamView: React.FC<LiveExamViewProps> = ({ exam, student, onCom
               </span>
             </div>
 
-            <div className="mt-4">{renderNavigatorGrid()}</div>
+            <div className="mt-4 max-h-[340px] overflow-y-auto pr-1">{renderNavigatorGrid()}</div>
 
             <div className="mt-4 space-y-1.5 border-t border-slate-100 pt-3.5 text-xs text-slate-600">
               <div className="flex items-center gap-2">

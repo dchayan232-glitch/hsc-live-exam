@@ -174,7 +174,12 @@ export function subscribeAllExamsAdmin(
 export function generateValidExamId(subject: SubjectCode): string {
   const ts = Date.now().toString(36);
   const rand = Math.random().toString(36).slice(2, 7);
-  return `${subject.toLowerCase()}_${ts}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+  const slug =
+    subject
+      .toLowerCase()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 24) || 'custom';
+  return `${slug}_${ts}_${rand}`;
 }
 
 export async function publishExamToFirestore(
@@ -185,17 +190,20 @@ export async function publishExamToFirestore(
     throw new Error('ফায়ারস্টোরে পাবলিশ করতে শিক্ষক হিসেবে Google সাইন-ইন প্রয়োজন।');
   }
 
-  const safeId = exam.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || generateValidExamId(exam.subject);
+  const safeId =
+    exam.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || generateValidExamId(exam.subject);
   const path = `exams/${safeId}`;
+
+  const sanitizedSubject = exam.subject.trim().slice(0, 80);
 
   const payload: Record<string, unknown> = {
     id: safeId,
-    subject: exam.subject,
+    subject: sanitizedSubject,
     examTitle: exam.examTitle.trim().slice(0, 200),
     isActive: Boolean(exam.isActive),
     sourceType: exam.sourceType,
     questionCount: exam.questions.length,
-    questions: exam.questions.slice(0, 60).map((q, idx) => ({
+    questions: exam.questions.map((q, idx) => ({
       id: idx + 1,
       topic: (q.topic || 'সাধারণ টপিক').trim().slice(0, 200),
       difficulty: (q.difficulty || 'মধ্যম').trim().slice(0, 40),
@@ -222,6 +230,7 @@ export async function publishExamToFirestore(
     return {
       ...exam,
       id: safeId,
+      subject: sanitizedSubject,
       questionCount: exam.questions.length,
       createdBy: user.uid,
       isLocalOnly: false,
@@ -263,10 +272,16 @@ export async function syncKnowledgeBaseMetaToFirestore(params: {
 }): Promise<void> {
   const user = auth.currentUser;
   if (!isVerifiedAdminUser(user) || !user) return;
-  const path = `knowledge_bases/${params.subject}`;
+  const safeSubjectId =
+    params.subject
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .replace(/_+/g, '_')
+      .slice(0, 100) || 'custom_subject';
+  const path = `knowledge_bases/${safeSubjectId}`;
   try {
-    await setDoc(doc(db, 'knowledge_bases', params.subject), {
-      subject: params.subject,
+    await setDoc(doc(db, 'knowledge_bases', safeSubjectId), {
+      subject: params.subject.trim().slice(0, 80),
       storeName: params.storeName.slice(0, 200),
       displayName: params.displayName.slice(0, 120),
       documentCount: Math.max(0, Math.min(100, Math.floor(params.documentCount))),

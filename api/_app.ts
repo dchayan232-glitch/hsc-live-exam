@@ -12,7 +12,6 @@ export const VERCEL_SAFE_CHUNK_BYTES = Math.floor(3.8 * 1024 * 1024); // 3.8 MB 
 export const CLOUD_RUN_SAFE_CHUNK_BYTES = 24 * 1024 * 1024; // 24 MB (safely below Cloud Run 32 MB limit)
 
 const PDF_UPLOAD_TMP_DIR = path.join(os.tmpdir(), 'hsc-mcq-pdf-uploads');
-const VALID_SUBJECTS = new Set(['Physics', 'Chemistry', 'Zoology', 'Botany', 'Math', 'ICT']);
 const SUBJECT_BN_NAMES: Record<string, string> = {
   Physics: 'পদার্থবিজ্ঞান',
   Chemistry: 'রসায়ন',
@@ -21,6 +20,11 @@ const SUBJECT_BN_NAMES: Record<string, string> = {
   Math: 'উচ্চতর গণিত',
   ICT: 'তথ্য ও যোগাযোগ প্রযুক্তি',
 };
+
+function isValidSubjectParam(subject: string): boolean {
+  const clean = subject.trim();
+  return clean.length >= 1 && clean.length <= 80;
+}
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
@@ -122,7 +126,7 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 function getStoreDisplayName(subject: string): string {
-  return `hsc-kb-${subject}`;
+  return `hsc-kb-${subject.trim().slice(0, 80)}`;
 }
 
 async function findSubjectFileSearchStore(ai: GoogleGenAI, subject: string) {
@@ -272,9 +276,9 @@ export function createApiApp(): express.Express {
 
   // 2. Get Subject Knowledge Base (Gemini File Search Store + Documents)
   api.get('/teacher/kb/:subject', requireTeacherAuth, async (req: Request, res: Response) => {
-    const subject = String(req.params.subject || '');
-    if (!VALID_SUBJECTS.has(subject)) {
-      res.status(400).json({ error: 'অবৈধ বিষয় নির্বাচন করা হয়েছে।' });
+    const subject = String(req.params.subject || '').trim();
+    if (!isValidSubjectParam(subject)) {
+      res.status(400).json({ error: 'সঠিক বিষয়ের নাম নির্বাচন করুন।' });
       return;
     }
     try {
@@ -309,9 +313,9 @@ export function createApiApp(): express.Express {
     '/teacher/kb/:subject/upload',
     requireTeacherAuth,
     (req: Request, res: Response, next: NextFunction) => {
-      const subject = String(req.params.subject || '');
-      if (!VALID_SUBJECTS.has(subject)) {
-        res.status(400).json({ error: 'অবৈধ বিষয় নির্বাচন করা হয়েছে।' });
+      const subject = String(req.params.subject || '').trim();
+      if (!isValidSubjectParam(subject)) {
+        res.status(400).json({ error: 'সঠিক বিষয়ের নাম নির্বাচন করুন।' });
         return;
       }
       if (typeof req.setTimeout === 'function') req.setTimeout(300_000);
@@ -334,7 +338,7 @@ export function createApiApp(): express.Express {
       });
     },
     async (req: Request, res: Response) => {
-      const subject = String(req.params.subject || '');
+      const subject = String(req.params.subject || '').trim();
       const file = req.file;
       if (!file || !file.path || file.size === 0) {
         if (file?.path) {
@@ -421,10 +425,10 @@ export function createApiApp(): express.Express {
 
   // 4. Delete a PDF Document from Subject's Gemini File Search Store
   api.delete('/teacher/kb/:subject/documents', requireTeacherAuth, async (req: Request, res: Response) => {
-    const subject = String(req.params.subject || '');
+    const subject = String(req.params.subject || '').trim();
     const documentName = typeof req.body?.documentName === 'string' ? req.body.documentName.trim() : '';
 
-    if (!VALID_SUBJECTS.has(subject)) {
+    if (!isValidSubjectParam(subject)) {
       res.status(400).json({ error: 'অবৈধ বিষয়।' });
       return;
     }
@@ -468,8 +472,8 @@ export function createApiApp(): express.Express {
     const paper = typeof req.body?.paper === 'string' ? req.body.paper.trim().slice(0, 100) : '';
     const chapter = typeof req.body?.chapter === 'string' ? req.body.chapter.trim().slice(0, 150) : '';
 
-    if (!VALID_SUBJECTS.has(subject)) {
-      res.status(400).json({ error: 'সঠিক বিষয় নির্বাচন করুন।' });
+    if (!isValidSubjectParam(subject)) {
+      res.status(400).json({ error: 'সঠিক বিষয়ের নাম নির্বাচন করুন।' });
       return;
     }
     if (!chapter || chapter.length < 2) {
@@ -477,12 +481,14 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const subjectBn = SUBJECT_BN_NAMES[subject] || subject;
+
     try {
       const ai = getGeminiClient();
       const store = await findSubjectFileSearchStore(ai, subject);
       if (!store?.name) {
         res.status(400).json({
-          error: `${SUBJECT_BN_NAMES[subject]} বিষয়ের নলেজ বেসে এখনো কোনো পাঠ্যবই/গাইড PDF আপলোড করা হয়নি। আগে অন্তত একটি PDF আপলোড করুন।`,
+          error: `${subjectBn} বিষয়ের নলেজ বেসে এখনো কোনো পাঠ্যবই/গাইড PDF আপলোড করা হয়নি। আগে অন্তত একটি PDF আপলোড করুন।`,
         });
         return;
       }
@@ -490,12 +496,11 @@ export function createApiApp(): express.Express {
       const docs = await listStoreDocuments(ai, store.name);
       if (docs.length === 0) {
         res.status(400).json({
-          error: `${SUBJECT_BN_NAMES[subject]} বিষয়ের স্টোরে কোনো PDF নথি নেই। আগে একটি PDF আপলোড করুন।`,
+          error: `${subjectBn} বিষয়ের স্টোরে কোনো PDF নথি নেই। আগে একটি PDF আপলোড করুন।`,
         });
         return;
       }
 
-      const subjectBn = SUBJECT_BN_NAMES[subject];
       const examTitle = paper
         ? `${subjectBn} ${paper} — ${chapter}`
         : `${subjectBn} — ${chapter}`;

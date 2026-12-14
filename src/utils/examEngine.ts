@@ -11,10 +11,27 @@ import {
   DifficultyReportItem,
 } from '../types/exam';
 
-export const QUESTION_BASE_SECONDS = 40;
-export const OVERALL_EXAM_SECONDS = 20 * 60; // 20 minutes = 1200 seconds
+export const QUESTION_BASE_SECONDS = 30;
 export const RESULTS_WEBHOOK_URL =
   'https://script.google.com/macros/s/AKfycbzAiijBN_vtwnF-CG9diEiFCYBld9Fb_prmeU0xkXZKndO8swQXaiDsP-g26RhZaEN9fw/exec';
+
+export function getOverallExamSeconds(questionCount: number): number {
+  const safeCount = Number.isFinite(questionCount) ? Math.max(1, Math.floor(questionCount)) : 1;
+  return safeCount * QUESTION_BASE_SECONDS;
+}
+
+export function formatDurationLabelBn(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  if (mins === 0) {
+    return `${toBanglaDigits(secs)} সেকেন্ড`;
+  }
+  if (secs === 0) {
+    return `${toBanglaDigits(mins)} মিনিট`;
+  }
+  return `${toBanglaDigits(mins)} মি. ${toBanglaDigits(secs)} সে.`;
+}
 
 export const BANGLA_OPTION_LABELS = ['ক', 'খ', 'গ', 'ঘ'] as const;
 
@@ -43,7 +60,7 @@ export function createInitialLiveExamState(questionCount: number): LiveExamState
 
   return {
     currentIndex: 0,
-    overallRemainingSec: OVERALL_EXAM_SECONDS,
+    overallRemainingSec: getOverallExamSeconds(questionCount),
     bonusBankSec: 0,
     totalBankEarnedSec: 0,
     totalBankUsedSec: 0,
@@ -55,7 +72,7 @@ export function createInitialLiveExamState(questionCount: number): LiveExamState
 
 /**
  * One-time option lock: once an option is selected for a question (or if the question has expired),
- * it cannot be changed. Unused seconds from the 40s per-question budget carry over into the Bonus Time Bank.
+ * it cannot be changed. Unused seconds from the 30s per-question budget carry over into the Bonus Time Bank.
  */
 export function lockAnswerOption(
   state: LiveExamState,
@@ -148,7 +165,7 @@ export function tickLiveExam(state: LiveExamState): LiveExamState {
 
   if (current.remainingSec > 0) {
     nextQuestionRem = current.remainingSec - 1;
-    // If question's own 40s hit 0 AND there is no bonus bank left, mark expired
+    // If question's own 30s hit 0 AND there is no bonus bank left, mark expired
     if (nextQuestionRem === 0 && nextBonusBank === 0) {
       nextQuestionExpired = true;
     }
@@ -346,7 +363,10 @@ export function buildExamReport(
 
   const { gradeLabel, assessmentTitle, assessmentMessage } = getBanglaAssessment(percentage);
 
-  const totalTimeUsedSec = Math.max(0, OVERALL_EXAM_SECONDS - liveState.overallRemainingSec);
+  const totalTimeUsedSec = Math.max(
+    0,
+    getOverallExamSeconds(totalQuestions) - liveState.overallRemainingSec
+  );
   const avgTimePerAnsweredSec =
     answeredCount > 0 ? Math.round(answeredTimeSum / answeredCount) : 0;
 
@@ -442,8 +462,10 @@ const SUBJECT_ALIAS_MAP: Record<string, SubjectCode> = {
 
 export function normalizeSubjectCode(raw: string): SubjectCode | null {
   if (!raw || typeof raw !== 'string') return null;
-  const key = raw.trim().toLowerCase();
-  return SUBJECT_ALIAS_MAP[key] ?? SUBJECT_ALIAS_MAP[raw.trim()] ?? null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const key = trimmed.toLowerCase();
+  return SUBJECT_ALIAS_MAP[key] ?? SUBJECT_ALIAS_MAP[trimmed] ?? trimmed.slice(0, 80);
 }
 
 export interface ParsedExamPayload {
@@ -473,8 +495,7 @@ export function parseAndValidateExamJson(
   if (!subject) {
     return {
       ok: false,
-      error:
-        'অবৈধ subject মান। অনুমোদিত বিষয়: Physics, Chemistry, Zoology, Botany, Math, ICT।',
+      error: 'অনুগ্রহ করে subject-এর নাম লিখুন (যেমন: Physics, English, General Knowledge বা বাংলা নাম)।',
     };
   }
 
@@ -485,10 +506,6 @@ export function parseAndValidateExamJson(
 
   if (!Array.isArray(obj.questions) || obj.questions.length === 0) {
     return { ok: false, error: 'questions অ্যারেতে কমপক্ষে ১টি প্রশ্ন থাকতে হবে।' };
-  }
-
-  if (obj.questions.length > 60) {
-    return { ok: false, error: 'একটি পরীক্ষায় সর্বোচ্চ ৬০টি প্রশ্ন রাখা যাবে।' };
   }
 
   const validatedQuestions: MCQQuestion[] = [];

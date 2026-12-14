@@ -23,11 +23,13 @@ import {
   KnowledgeBaseStatus,
   MCQQuestion,
   SUBJECTS,
-  SUBJECT_MAP,
   SubjectCode,
+  getSubjectMeta,
 } from '../types/exam';
 import {
   BANGLA_OPTION_LABELS,
+  formatDurationLabelBn,
+  getOverallExamSeconds,
   parseAndValidateExamJson,
   toBanglaDigits,
 } from '../utils/examEngine';
@@ -179,19 +181,22 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
   const [busyExamId, setBusyExamId] = useState<string | null>(null);
 
   const isAdminSignedIn = isVerifiedAdminUser(firebaseUser);
+  const [customSubjectInput, setCustomSubjectInput] = useState('');
 
   // Update default paper label when subject changes
   useEffect(() => {
-    const info = SUBJECT_MAP[kbSubject];
+    const info = getSubjectMeta(kbSubject);
     setPaperInput(info.papers[0] || '১ম পত্র');
   }, [kbSubject]);
 
   const fetchKnowledgeBase = useCallback(
     async (subject: SubjectCode) => {
+      const cleanSubj = subject.trim();
+      if (!cleanSubj) return;
       setKbLoading(true);
       setKbError('');
       try {
-        const res = await fetch(`/api/teacher/kb/${subject}`, {
+        const res = await fetch(`/api/teacher/kb/${encodeURIComponent(cleanSubj)}`, {
           headers: { Authorization: `Bearer ${teacherToken}` },
         });
         const data = await res.json();
@@ -201,7 +206,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
         setKbStatus(data);
         if (data.storeName && isAdminSignedIn) {
           void syncKnowledgeBaseMetaToFirestore({
-            subject,
+            subject: cleanSubj,
             storeName: data.storeName,
             displayName: data.displayName,
             documentCount: data.documents?.length ?? 0,
@@ -210,9 +215,9 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
       } catch (err) {
         setKbError(err instanceof Error ? err.message : 'নলেজ বেস লোড করতে ব্যর্থ।');
         setKbStatus({
-          subject,
+          subject: cleanSubj,
           storeName: null,
-          displayName: `hsc-kb-${subject}`,
+          displayName: `hsc-kb-${cleanSubj}`,
           documents: [],
         });
       } finally {
@@ -245,10 +250,20 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
         });
       }
     } catch (err) {
-      setGlobalNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Google সাইন-ইন সম্পন্ন করা যায়নি।',
-      });
+      const msg = err instanceof Error ? err.message : '';
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+        const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+        setGlobalNotice({
+          type: 'error',
+          text: `ডোমেইন অনুমোদিত নয় (${currentHost})। Firebase Console → Authentication → Settings → Authorized domains-এ "${currentHost}" যোগ করুন অথবা আপনার অনুমোদিত প্রোডাকশন ডোমেইন (যেমন live-mcq-hsc.vercel.app) ব্যবহার করুন।`,
+        });
+      } else {
+        setGlobalNotice({
+          type: 'error',
+          text: msg || 'Google সাইন-ইন সম্পন্ন করা যায়নি।',
+        });
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -374,7 +389,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
         const formData = new FormData();
         formData.append('pdf', item.file, item.file.name);
 
-        const res = await fetch(`/api/teacher/kb/${kbSubject}/upload`, {
+        const res = await fetch(`/api/teacher/kb/${encodeURIComponent(kbSubject)}/upload`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${teacherToken}` },
           body: formData,
@@ -442,8 +457,8 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
         type: 'success',
         text:
           totalParts > 1
-            ? `“${file.name}” সফলভাবে ${toBanglaDigits(totalParts)}টি অংশে বিভক্ত হয়ে ${SUBJECT_MAP[kbSubject].bnName} Gemini File Search Store-এ ইনডেক্স হয়েছে।`
-            : `“${file.name}” সফলভাবে ${SUBJECT_MAP[kbSubject].bnName} Gemini File Search Store-এ ইনডেক্স হয়েছে।`,
+            ? `“${file.name}” সফলভাবে ${toBanglaDigits(totalParts)}টি অংশে বিভক্ত হয়ে ${getSubjectMeta(kbSubject).bnName} Gemini File Search Store-এ ইনডেক্স হয়েছে।`
+            : `“${file.name}” সফলভাবে ${getSubjectMeta(kbSubject).bnName} Gemini File Search Store-এ ইনডেক্স হয়েছে।`,
       });
     } catch (err) {
       setKbError(err instanceof Error ? err.message : 'PDF আপলোডে সমস্যা হয়েছে।');
@@ -458,7 +473,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
     setDeletingDocName(documentName);
     setKbError('');
     try {
-      const res = await fetch(`/api/teacher/kb/${kbSubject}/documents`, {
+      const res = await fetch(`/api/teacher/kb/${encodeURIComponent(kbSubject)}/documents`, {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${teacherToken}`,
@@ -592,9 +607,24 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
     }
   };
 
+  const manageSubjectList = useMemo(() => {
+    const list = [...SUBJECTS];
+    const seen = new Set(SUBJECTS.map((s) => s.code.toLowerCase()));
+    exams.forEach((e) => {
+      const meta = getSubjectMeta(e.subject);
+      const key = meta.code.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(meta);
+      }
+    });
+    return list;
+  }, [exams]);
+
   const filteredManagedExams = useMemo(() => {
     if (manageSubjectFilter === 'ALL') return exams;
-    return exams.filter((e) => e.subject === manageSubjectFilter);
+    const filterKey = getSubjectMeta(manageSubjectFilter).code.toLowerCase();
+    return exams.filter((e) => getSubjectMeta(e.subject).code.toLowerCase() === filterKey);
   }, [exams, manageSubjectFilter]);
 
   const countDifficulty = (questions: MCQQuestion[]) => {
@@ -737,7 +767,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
         <div className="mt-6 space-y-6">
           {/* Subject Selector Strip */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-            <h2 className="text-sm font-bold text-slate-900">১. বিষয় নির্বাচন করুন</h2>
+            <h2 className="text-sm font-bold text-slate-900">১. বিষয় নির্বাচন করুন বা কাস্টম বিষয় লিখুন</h2>
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
               {SUBJECTS.map((s) => (
                 <button
@@ -745,6 +775,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                   type="button"
                   onClick={() => {
                     setKbSubject(s.code);
+                    setCustomSubjectInput('');
                     setAiPreview(null);
                     setAiError('');
                   }}
@@ -759,6 +790,31 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                 </button>
               ))}
             </div>
+
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                type="text"
+                value={customSubjectInput}
+                onChange={(e) => setCustomSubjectInput(e.target.value)}
+                placeholder="অথবা কাস্টম বিষয় লিখুন (যেমন: English, Bangla, General Knowledge)"
+                maxLength={80}
+                className="flex-1 min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              />
+              <button
+                type="button"
+                disabled={!customSubjectInput.trim()}
+                onClick={() => {
+                  const clean = customSubjectInput.trim().slice(0, 80);
+                  if (!clean) return;
+                  setKbSubject(clean);
+                  setAiPreview(null);
+                  setAiError('');
+                }}
+                className="min-h-[42px] rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                কাস্টম বিষয় ব্যবহার করুন
+              </button>
+            </div>
           </section>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -767,7 +823,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    ২. {SUBJECT_MAP[kbSubject].bnName} PDF নলেজ বেস
+                    ২. {getSubjectMeta(kbSubject).bnName} PDF নলেজ বেস
                   </h2>
                   <p className="mt-1 text-xs text-slate-500">
                     পাঠ্যবই বা গাইড PDF আপলোড করুন — Gemini File Search Store-এ সংরক্ষিত থাকবে।
@@ -873,7 +929,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                   </div>
                 ) : !kbStatus || kbStatus.documents.length === 0 ? (
                   <p className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-center text-xs text-slate-500">
-                    {SUBJECT_MAP[kbSubject].bnName} বিষয়ে এখনো কোনো PDF আপলোড করা হয়নি।
+                    {getSubjectMeta(kbSubject).bnName} বিষয়ে এখনো কোনো PDF আপলোড করা হয়নি।
                   </p>
                 ) : (
                   <ul className="mt-3 space-y-2">
@@ -929,7 +985,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                     পত্র (Paper)
                   </label>
                   <div className="mt-1.5 flex flex-wrap gap-2">
-                    {SUBJECT_MAP[kbSubject].papers.map((p) => (
+                    {getSubjectMeta(kbSubject).papers.map((p) => (
                       <button
                         key={p}
                         type="button"
@@ -1078,7 +1134,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
             <div>
               <h2 className="text-lg font-bold text-slate-900">ম্যানুয়াল JSON ইমপোর্ট ব্যাকআপ</h2>
               <p className="mt-1 text-xs text-slate-600">
-                নির্ধারিত JSON স্কিমা পেস্ট করে সরাসরি প্রিভিউ দেখুন এবং স্টুডেন্ট পোর্টালে পাবলিশ করুন।
+                যেকোনো বিষয় (subject) এবং যেকোনো সংখ্যক প্রশ্ন (যেমন ১০০ বা ২০০+ MCQ) সহ JSON পেস্ট করুন — প্রশ্নপ্রতি ৩০ সেকেন্ড হিসেবে মোট সময় স্বয়ংক্রিয়ভাবে সেট হবে।
               </p>
             </div>
 
@@ -1151,7 +1207,9 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-base font-bold text-slate-900">{jsonPreview.examTitle}</h3>
                 <span className="text-xs font-semibold text-emerald-700">
-                  {SUBJECT_MAP[jsonPreview.subject].bnName} · {toBanglaDigits(jsonPreview.questions.length)}টি প্রশ্ন বৈধ
+                  {getSubjectMeta(jsonPreview.subject).bnName} ·{' '}
+                  {toBanglaDigits(jsonPreview.questions.length)}টি প্রশ্ন বৈধ · মোট সময়{' '}
+                  {formatDurationLabelBn(getOverallExamSeconds(jsonPreview.questions.length))}
                 </span>
               </div>
               <div className="mt-4 max-h-[380px] space-y-3 overflow-y-auto pr-1">
@@ -1189,7 +1247,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
               >
                 সব ({toBanglaDigits(exams.length)})
               </button>
-              {SUBJECTS.map((s) => (
+              {manageSubjectList.map((s) => (
                 <button
                   key={s.code}
                   type="button"
@@ -1213,7 +1271,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
           ) : (
             <div className="mt-5 divide-y divide-slate-200">
               {filteredManagedExams.map((exam) => {
-                const subj = SUBJECT_MAP[exam.subject];
+                const subj = getSubjectMeta(exam.subject);
                 const isBusy = busyExamId === exam.id;
                 return (
                   <div
@@ -1225,7 +1283,8 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                         <span className={subj.accentText}>{subj.bnName}</span>
                         <span aria-hidden="true">·</span>
                         <span className="tabular-nums">
-                          {toBanglaDigits(exam.questions.length)} MCQ
+                          {toBanglaDigits(exam.questions.length)} MCQ (
+                          {formatDurationLabelBn(getOverallExamSeconds(exam.questions.length))})
                         </span>
                         <span aria-hidden="true">·</span>
                         <span

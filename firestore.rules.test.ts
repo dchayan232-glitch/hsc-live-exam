@@ -35,3 +35,11 @@ test('firestore.rules enforces student read restriction to active exams and deni
   assert.match(rulesContent, /allow list: if existing\(\)\.isActive == true \|\| isBootstrappedAdmin\(\);/);
   assert.match(rulesContent, /match \/admins\/\{uid\}[\s\S]*allow list: if false;/);
 });
+
+test('firestore.rules supports custom subjects and 100/200+ question exams', () => {
+  assert.match(rulesContent, /function isValidSubject\(subject\)\s*\{\s*return subject is string && subject\.size\(\) >= 1 && subject\.size\(\) <= 80;\s*\}/);
+  assert.doesNotMatch(rulesContent, /data\.questions\.size\(\) <= 60/);
+  assert.match(rulesContent, /data\.questions\.size\(\) <= 5000/);
+  assert.match(rulesContent, /item\.id <= 10000/);
+});
+

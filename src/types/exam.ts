@@ -1,10 +1,12 @@
-export type SubjectCode =
+export type CoreSubjectCode =
   | 'Physics'
   | 'Chemistry'
   | 'Zoology'
   | 'Botany'
   | 'Math'
   | 'ICT';
+
+export type SubjectCode = string;
 
 export type DifficultyLevel = 'সহজ' | 'মধ্যম' | 'কঠিন';
 
@@ -82,13 +84,56 @@ export const SUBJECTS: SubjectInfo[] = [
   },
 ];
 
-export const SUBJECT_MAP: Record<SubjectCode, SubjectInfo> = SUBJECTS.reduce(
+export const SUBJECT_MAP: Record<string, SubjectInfo | undefined> = SUBJECTS.reduce(
   (acc, item) => {
     acc[item.code] = item;
     return acc;
   },
-  {} as Record<SubjectCode, SubjectInfo>
+  {} as Record<string, SubjectInfo | undefined>
 );
+
+const CUSTOM_SUBJECT_STYLES = [
+  { accentText: 'text-violet-700', accentBg: 'bg-violet-50', accentBorder: 'border-violet-200' },
+  { accentText: 'text-cyan-700', accentBg: 'bg-cyan-50', accentBorder: 'border-cyan-200' },
+  { accentText: 'text-sky-700', accentBg: 'bg-sky-50', accentBorder: 'border-sky-200' },
+  { accentText: 'text-fuchsia-700', accentBg: 'bg-fuchsia-50', accentBorder: 'border-fuchsia-200' },
+  { accentText: 'text-orange-700', accentBg: 'bg-orange-50', accentBorder: 'border-orange-200' },
+];
+
+export function getSubjectMeta(subject: string): SubjectInfo {
+  const clean = (subject || '').trim();
+  if (!clean) {
+    return SUBJECTS[0];
+  }
+  const direct = SUBJECT_MAP[clean];
+  if (direct) return direct;
+
+  const lower = clean.toLowerCase();
+  const matched = SUBJECTS.find(
+    (s) =>
+      s.code.toLowerCase() === lower ||
+      s.enName.toLowerCase() === lower ||
+      s.bnName === clean
+  );
+  if (matched) return matched;
+
+  const asciiLetters = clean.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  const shortCode = asciiLetters.slice(0, 3) || 'SUB';
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) {
+    hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+  }
+  const palette = CUSTOM_SUBJECT_STYLES[hash % CUSTOM_SUBJECT_STYLES.length];
+
+  return {
+    code: clean,
+    bnName: clean,
+    enName: clean,
+    papers: ['১ম পত্র', '২য় পত্র', 'একক পত্র'],
+    shortCode,
+    ...palette,
+  };
+}
 
 export interface MCQQuestion {
   id: number;

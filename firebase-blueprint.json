@@ -2,7 +2,7 @@
   "entities": {
     "Exam": {
       "title": "Exam",
-      "description": "An HSC Bangla Live MCQ Chapter Examination containing up to 60 questions published by a teacher.",
+      "description": "A Bangla Live MCQ Chapter Examination published by a teacher with custom or core subjects and flexible question count.",
       "type": "object",
       "properties": {
         "id": {
@@ -14,8 +14,9 @@
         },
         "subject": {
           "type": "string",
-          "enum": ["Physics", "Chemistry", "Zoology", "Botany", "Math", "ICT"],
-          "description": "Subject code matching one of the 6 HSC subjects."
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Subject code or custom subject name."
         },
         "examTitle": {
           "type": "string",
@@ -48,7 +49,7 @@
         },
         "questions": {
           "type": "array",
-          "description": "List of MCQ items (1 to 60 questions)."
+          "description": "List of MCQ items (100, 200, or any count fitting within Firestore's 1 MiB document size)."
         },
         "createdBy": {
           "type": "string",
@@ -87,8 +88,9 @@
       "properties": {
         "subject": {
           "type": "string",
-          "enum": ["Physics", "Chemistry", "Zoology", "Botany", "Math", "ICT"],
-          "description": "Subject code."
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Subject code or custom subject name."
         },
         "storeName": {
           "type": "string",
@@ -155,7 +157,7 @@
   "firestore": {
     "/exams/{examId}": {
       "schema": { "$ref": "#/entities/Exam" },
-      "description": "HSC live MCQ exams across 6 subjects. Active exams are publicly readable by students; writes and hidden exam reads are restricted to verified teacher admins."
+      "description": "Live MCQ exams across core and custom subjects. Active exams are publicly readable by students; writes and hidden exam reads are restricted to verified teacher admins."
     },
     "/knowledge_bases/{subjectId}": {
       "schema": { "$ref": "#/entities/KnowledgeBase" },

@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import { Printer, X, FileText, KeyRound } from 'lucide-react';
-import { ExamDocument, SUBJECT_MAP } from '../types/exam';
-import { BANGLA_OPTION_LABELS, toBanglaDigits } from '../utils/examEngine';
+import { ExamDocument, getSubjectMeta } from '../types/exam';
+import {
+  BANGLA_OPTION_LABELS,
+  formatDurationLabelBn,
+  getOverallExamSeconds,
+  toBanglaDigits,
+} from '../utils/examEngine';
 
 interface PrintExamModalProps {
   exam: ExamDocument;
@@ -10,7 +15,7 @@ interface PrintExamModalProps {
 
 export const PrintExamModal: React.FC<PrintExamModalProps> = ({ exam, onClose }) => {
   const [viewMode, setViewMode] = useState<'paper' | 'answerKey'>('paper');
-  const subj = SUBJECT_MAP[exam.subject];
+  const subj = getSubjectMeta(exam.subject);
 
   return (
     <div
@@ -80,7 +85,9 @@ export const PrintExamModal: React.FC<PrintExamModalProps> = ({ exam, onClose })
             </h1>
             <div className="mt-2 flex flex-wrap items-center justify-center gap-4 text-xs font-semibold text-slate-700">
               <span>পূর্ণমান: {toBanglaDigits(exam.questions.length)}</span>
-              <span>সময়: ২০ মিনিট</span>
+              <span>
+                সময়: {formatDurationLabelBn(getOverallExamSeconds(exam.questions.length))}
+              </span>
               <span>
                 কপি: {viewMode === 'paper' ? 'শিক্ষার্থীর প্রশ্নপত্র' : 'শিক্ষকের উত্তরপত্র ও ব্যাখ্যা'}
               </span>

@@ -9,16 +9,17 @@ import {
   parseAndValidateExamJson,
   toBanglaDigits,
   formatClock,
+  formatDurationLabelBn,
+  getOverallExamSeconds,
   QUESTION_BASE_SECONDS,
-  OVERALL_EXAM_SECONDS,
 } from './examEngine';
 import type { ExamDocument } from '../types/exam';
 
-function makeMockExam(count = 30): ExamDocument {
+function makeMockExam(count = 30, subject = 'Physics'): ExamDocument {
   const diffs = ['সহজ', 'মধ্যম', 'কঠিন'] as const;
   return {
     id: 'test-physics-1',
-    subject: 'Physics',
+    subject,
     examTitle: 'পদার্থবিজ্ঞান ১ম পত্র — অধ্যায় ২: ভেক্টর',
     isActive: true,
     sourceType: 'seed',
@@ -37,46 +38,57 @@ function makeMockExam(count = 30): ExamDocument {
   };
 }
 
-test('Bangla digit conversion and clock formatting', () => {
+test('Bangla digit conversion, clock formatting, and dynamic exam durations', () => {
   assert.equal(toBanglaDigits(2026), '২০২৬');
   assert.equal(toBanglaDigits('04:15'), '০৪:১৫');
-  assert.equal(formatClock(1200), '20:00');
-  assert.equal(formatClock(40), '00:40');
+  assert.equal(QUESTION_BASE_SECONDS, 30);
+  assert.equal(getOverallExamSeconds(30), 900);
+  assert.equal(getOverallExamSeconds(100), 3000);
+  assert.equal(getOverallExamSeconds(200), 6000);
+  assert.equal(formatClock(3000), '50:00');
+  assert.equal(formatClock(6000), '100:00');
+  assert.equal(formatClock(30), '00:30');
+  assert.equal(formatDurationLabelBn(3000), '৫০ মিনিট');
+  assert.equal(formatDurationLabelBn(6000), '১০০ মিনিট');
 });
 
-test('One-time option lock carries unused seconds into Bonus Time Bank and blocks edits', () => {
+test('One-time option lock carries unused seconds (out of 30s) into Bonus Time Bank and blocks edits', () => {
+  const totalExpected = getOverallExamSeconds(30); // 900s = 15:00
   let state = createInitialLiveExamState(30);
-  // Spend 12 seconds on question 0 -> 28 seconds left
+  assert.equal(state.overallRemainingSec, totalExpected);
+
+  // Spend 12 seconds on question 0 -> 18 seconds left
   for (let s = 0; s < 12; s++) {
     state = tickLiveExam(state);
   }
   assert.equal(state.attempts[0].remainingSec, QUESTION_BASE_SECONDS - 12);
-  assert.equal(state.overallRemainingSec, OVERALL_EXAM_SECONDS - 12);
+  assert.equal(state.overallRemainingSec, totalExpected - 12);
 
   // Lock answer option 2
   state = lockAnswerOption(state, 0, 2);
   assert.equal(state.attempts[0].selectedOption, 2);
   assert.equal(state.attempts[0].remainingSec, 0);
-  assert.equal(state.bonusBankSec, 28);
-  assert.equal(state.totalBankEarnedSec, 28);
+  assert.equal(state.bonusBankSec, 18);
+  assert.equal(state.totalBankEarnedSec, 18);
 
   // Attempt to change answer -> MUST stay locked at 2
   const attemptedChange = lockAnswerOption(state, 0, 1);
   assert.equal(attemptedChange.attempts[0].selectedOption, 2);
-  assert.equal(attemptedChange.bonusBankSec, 28);
+  assert.equal(attemptedChange.bonusBankSec, 18);
 });
 
-test('Bonus Time Bank sustains unanswered question past 40s before expiring and auto-advancing', () => {
+test('Bonus Time Bank sustains unanswered question past 30s before expiring and auto-advancing', () => {
   let state = createInitialLiveExamState(3);
-  // Answer Q0 after 35s -> +5s into Bonus Bank
-  for (let s = 0; s < 35; s++) state = tickLiveExam(state);
+  assert.equal(state.overallRemainingSec, 90);
+  // Answer Q0 after 25s -> +5s into Bonus Bank
+  for (let s = 0; s < 25; s++) state = tickLiveExam(state);
   state = lockAnswerOption(state, 0, 0);
   assert.equal(state.bonusBankSec, 5);
 
   // Move to Q1
   state = { ...state, currentIndex: 1 };
-  // Tick 40s on Q1 -> Q1 own timer hits 0, bonusBank still 5 so NOT expired yet
-  for (let s = 0; s < 40; s++) state = tickLiveExam(state);
+  // Tick 30s on Q1 -> Q1 own timer hits 0, bonusBank still 5 so NOT expired yet
+  for (let s = 0; s < 30; s++) state = tickLiveExam(state);
   assert.equal(state.attempts[1].remainingSec, 0);
   assert.equal(state.attempts[1].expired, false);
   assert.equal(state.bonusBankSec, 5);
@@ -104,9 +116,11 @@ test('Overall timer reaching zero triggers automatic submission', () => {
   assert.equal(state.autoSubmitted, true);
 });
 
-test('buildExamReport computes exact score, percentage, topic stats, and Apps Script payload', () => {
+test('buildExamReport computes exact score, percentage, topic stats, dynamic time used, and Apps Script payload', () => {
   const exam = makeMockExam(4);
-  let state = createInitialLiveExamState(4);
+  let state = createInitialLiveExamState(4); // 4 * 30s = 120s
+  // Simulate 15s elapsed
+  for (let s = 0; s < 15; s++) state = tickLiveExam(state);
   // Q0 answer=0 -> choose 0 (correct)
   state = lockAnswerOption(state, 0, 0);
   // Q1 answer=1 -> choose 1 (correct)
@@ -127,6 +141,7 @@ test('buildExamReport computes exact score, percentage, topic stats, and Apps Sc
   assert.equal(report.unanswered, 1);
   assert.equal(report.score, 2);
   assert.equal(report.percentage, 50);
+  assert.equal(report.totalTimeUsedSec, 15);
   assert.equal(report.topicStats.length, 2);
   assert.equal(report.revisionTips.length >= 2, true);
   assert.deepEqual(report.webhookPayload, {
@@ -141,33 +156,48 @@ test('buildExamReport computes exact score, percentage, topic stats, and Apps Sc
   });
 });
 
-test('parseAndValidateExamJson accepts valid schema and rejects malformed payloads', () => {
-  const validJson = JSON.stringify({
-    subject: 'Physics',
-    examTitle: 'পদার্থবিজ্ঞান ১ম পত্র - গতিবিদ্যা',
-    questions: [
-      {
-        id: 1,
-        topic: 'প্রাস',
-        difficulty: 'সহজ',
-        source: 'বোর্ড বই',
-        question: 'প্রাসের সর্বাধিক উচ্চতায় বেগের উল্লম্ব উপাংশ কত?',
-        options: ['শূন্য', 'সর্বোচ্চ', 'ধ্রুবক', 'ঋণাত্মক'],
-        answer: 0,
-        explanation: 'সর্বাধিক উচ্চতায় উল্লম্ব বেগ শূন্য হয়।',
-      },
-    ],
+test('parseAndValidateExamJson accepts arbitrary subjects and 100 or 200+ questions without cap', () => {
+  const generateQuestions = (count: number) =>
+    Array.from({ length: count }, (_, idx) => ({
+      id: idx + 1,
+      topic: `টপিক ${(idx % 5) + 1}`,
+      difficulty: idx % 3 === 0 ? 'সহজ' : idx % 3 === 1 ? 'মধ্যম' : 'কঠিন',
+      source: 'মডেল টেস্ট',
+      question: `নমুনা প্রশ্ন #${idx + 1}?`,
+      options: ['ক', 'খ', 'গ', 'ঘ'],
+      answer: idx % 4,
+      explanation: `ব্যাখ্যা #${idx + 1}`,
+    }));
+
+  const custom100Json = JSON.stringify({
+    subject: 'English 1st Paper',
+    examTitle: 'HSC English Special Model Test (100 MCQs)',
+    questions: generateQuestions(100),
   });
-  const okRes = parseAndValidateExamJson(validJson);
-  assert.equal(okRes.ok, true);
-  if (okRes.ok) {
-    assert.equal(okRes.data.subject, 'Physics');
-    assert.equal(okRes.data.questions.length, 1);
+  const res100 = parseAndValidateExamJson(custom100Json);
+  assert.equal(res100.ok, true);
+  if (res100.ok) {
+    assert.equal(res100.data.subject, 'English 1st Paper');
+    assert.equal(res100.data.questions.length, 100);
+    assert.equal(getOverallExamSeconds(res100.data.questions.length), 3000);
+  }
+
+  const custom200Json = JSON.stringify({
+    subject: 'সাধারণ জ্ঞান',
+    examTitle: 'ভর্তি প্রস্তুতি মেগা টেস্ট (২০০ প্রশ্ন)',
+    questions: generateQuestions(200),
+  });
+  const res200 = parseAndValidateExamJson(custom200Json);
+  assert.equal(res200.ok, true);
+  if (res200.ok) {
+    assert.equal(res200.data.subject, 'সাধারণ জ্ঞান');
+    assert.equal(res200.data.questions.length, 200);
+    assert.equal(getOverallExamSeconds(res200.data.questions.length), 6000);
   }
 
   const badAnswer = parseAndValidateExamJson(
     JSON.stringify({
-      subject: 'Physics',
+      subject: 'English',
       examTitle: 'Test',
       questions: [
         {
@@ -184,4 +214,24 @@ test('parseAndValidateExamJson accepts valid schema and rejects malformed payloa
     })
   );
   assert.equal(badAnswer.ok, false);
+
+  const emptySubject = parseAndValidateExamJson(
+    JSON.stringify({
+      subject: '   ',
+      examTitle: 'Test',
+      questions: [
+        {
+          id: 1,
+          topic: 'T',
+          difficulty: 'সহজ',
+          source: 'S',
+          question: 'Q?',
+          options: ['A', 'B', 'C', 'D'],
+          answer: 0,
+          explanation: 'E',
+        },
+      ],
+    })
+  );
+  assert.equal(emptySubject.ok, false);
 });
