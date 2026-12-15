@@ -14,10 +14,15 @@ import {
   ExamReport,
   LiveExamState,
   MCQQuestion,
+  NegativeMarkPenalty,
   StudentInfo,
   SubjectCode,
 } from './types/exam';
-import { buildExamReport, postResultToAppsScript } from './utils/examEngine';
+import {
+  buildExamReport,
+  normalizeNegativeMarking,
+  postResultToAppsScript,
+} from './utils/examEngine';
 import {
   deleteExamFromFirestore,
   generateValidExamId,
@@ -27,11 +32,13 @@ import {
   subscribeAllExamsAdmin,
   subscribeAuthState,
   toggleExamVisibilityInFirestore,
+  updateExamNegativeMarkingInFirestore,
 } from './lib/firebase';
 
 const LOCAL_EXAMS_STORAGE_KEY = 'hsc_mcq_local_exams_v1';
 const HIDDEN_SEED_IDS_KEY = 'hsc_mcq_hidden_seeds_v1';
 const DELETED_SEED_IDS_KEY = 'hsc_mcq_deleted_seeds_v1';
+const SEED_NEG_OVERRIDES_KEY = 'hsc_mcq_seed_neg_v1';
 
 function readJsonStorage<T>(key: string, fallback: T): T {
   try {
@@ -63,6 +70,9 @@ export default function App() {
   const [deletedSeedIds, setDeletedSeedIds] = useState<string[]>(() =>
     readJsonStorage<string[]>(DELETED_SEED_IDS_KEY, [])
   );
+  const [seedNegativeOverrides, setSeedNegativeOverrides] = useState<
+    Record<string, NegativeMarkPenalty>
+  >(() => readJsonStorage<Record<string, NegativeMarkPenalty>>(SEED_NEG_OVERRIDES_KEY, {}));
 
   // Live exam & report state
   const [activeExamSession, setActiveExamSession] = useState<{
@@ -79,10 +89,11 @@ export default function App() {
       window.localStorage.setItem(LOCAL_EXAMS_STORAGE_KEY, JSON.stringify(localExams));
       window.localStorage.setItem(HIDDEN_SEED_IDS_KEY, JSON.stringify(hiddenSeedIds));
       window.localStorage.setItem(DELETED_SEED_IDS_KEY, JSON.stringify(deletedSeedIds));
+      window.localStorage.setItem(SEED_NEG_OVERRIDES_KEY, JSON.stringify(seedNegativeOverrides));
     } catch {
       // Ignore storage quota errors
     }
-  }, [localExams, hiddenSeedIds, deletedSeedIds]);
+  }, [localExams, hiddenSeedIds, deletedSeedIds, seedNegativeOverrides]);
 
   // Subscribe to Firebase Auth state
   useEffect(() => {
@@ -119,9 +130,14 @@ export default function App() {
     // 1. Seed exams (unless deleted by teacher)
     SEED_EXAMS.forEach((seed) => {
       if (!deletedSeedIds.includes(seed.id)) {
+        const overrideNeg = seedNegativeOverrides[seed.id];
         byId.set(seed.id, {
           ...seed,
           isActive: !hiddenSeedIds.includes(seed.id),
+          negativeMarking:
+            overrideNeg !== undefined
+              ? normalizeNegativeMarking(overrideNeg)
+              : normalizeNegativeMarking(seed.negativeMarking),
         });
       }
     });
@@ -134,7 +150,7 @@ export default function App() {
       byId.set(ex.id, ex);
     });
     return Array.from(byId.values());
-  }, [firestoreExams, localExams, hiddenSeedIds, deletedSeedIds]);
+  }, [firestoreExams, localExams, hiddenSeedIds, deletedSeedIds, seedNegativeOverrides]);
 
   const sendReportToAppsScript = useCallback(async (report: ExamReport) => {
     setSyncStatus('sending');
@@ -177,6 +193,7 @@ export default function App() {
       paper?: string;
       chapter?: string;
       sourceType: 'ai' | 'json' | 'seed';
+      negativeMarking?: NegativeMarkPenalty;
       questions: MCQQuestion[];
     }): Promise<{ persistedToFirestore: boolean }> => {
       const id = generateValidExamId(payload.subject);
@@ -188,6 +205,7 @@ export default function App() {
         chapter: payload.chapter,
         isActive: true,
         sourceType: payload.sourceType,
+        negativeMarking: normalizeNegativeMarking(payload.negativeMarking),
         questionCount: payload.questions.length,
         questions: payload.questions,
       };
@@ -226,6 +244,27 @@ export default function App() {
         setLocalExams((prev) =>
           prev.map((item) =>
             item.id === exam.id ? { ...item, isActive: !item.isActive } : item
+          )
+        );
+      }
+    },
+    [firebaseUser]
+  );
+
+  const handleUpdateNegativeMarking = useCallback(
+    async (exam: ExamDocument, nextPenalty: NegativeMarkPenalty) => {
+      const normalized = normalizeNegativeMarking(nextPenalty);
+      if (!exam.isLocalOnly && isVerifiedAdminUser(firebaseUser)) {
+        await updateExamNegativeMarkingInFirestore(exam.id, normalized);
+        return;
+      }
+      const isSeed = SEED_EXAMS.some((s) => s.id === exam.id);
+      if (isSeed) {
+        setSeedNegativeOverrides((prev) => ({ ...prev, [exam.id]: normalized }));
+      } else {
+        setLocalExams((prev) =>
+          prev.map((item) =>
+            item.id === exam.id ? { ...item, negativeMarking: normalized } : item
           )
         );
       }
@@ -296,6 +335,7 @@ export default function App() {
             exams={allExams}
             onPublishExam={handlePublishExam}
             onToggleExamActive={handleToggleExamActive}
+            onUpdateNegativeMarking={handleUpdateNegativeMarking}
             onDeleteExam={handleDeleteExam}
             onLockPanel={() => {
               setTeacherToken(null);

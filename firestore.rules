@@ -70,7 +70,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'subject', 'examTitle', 'paper', 'chapter', 'isActive', 'sourceType',
-          'questionCount', 'questions', 'createdBy', 'createdAt', 'updatedAt'
+          'negativeMarking', 'questionCount', 'questions', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidSubject(data.subject) &&
@@ -79,6 +79,7 @@ service cloud.firestore {
         (!('chapter' in data) || (data.chapter is string && data.chapter.size() <= 150)) &&
         data.isActive is bool &&
         data.sourceType is string && data.sourceType in ['ai', 'json', 'seed'] &&
+        (!('negativeMarking' in data) || (data.negativeMarking is number && (data.negativeMarking == 0 || data.negativeMarking == 0.25 || data.negativeMarking == 0.5))) &&
         data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 5000 &&
         data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 5000 &&
         data.questions.size() == data.questionCount &&
@@ -134,8 +135,10 @@ service cloud.firestore {
         isAdmin() && (
           // Action: Toggle Active/Hidden visibility
           incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt']) ||
+          // Action: Update Negative Marking setting
+          incoming().diff(existing()).affectedKeys().hasOnly(['negativeMarking', 'updatedAt']) ||
           // Action: Update Exam Metadata & Questions
-          incoming().diff(existing()).affectedKeys().hasOnly(['examTitle', 'paper', 'chapter', 'subject', 'isActive', 'questionCount', 'questions', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['examTitle', 'paper', 'chapter', 'subject', 'isActive', 'negativeMarking', 'questionCount', 'questions', 'updatedAt'])
         );
 
       // Only verified teacher admins can delete exams

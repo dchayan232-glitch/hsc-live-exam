@@ -10,6 +10,18 @@ export type SubjectCode = string;
 
 export type DifficultyLevel = 'সহজ' | 'মধ্যম' | 'কঠিন';
 
+export type NegativeMarkPenalty = 0 | 0.25 | 0.5;
+
+export const NEGATIVE_MARKING_OPTIONS: Array<{
+  value: NegativeMarkPenalty;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 0, label: 'নেগেটিভ মার্কিং নেই (০)', shortLabel: 'নেগেটিভ নেই' },
+  { value: 0.25, label: 'প্রতি ভুলে -০.২৫', shortLabel: '-০.২৫ / ভুল' },
+  { value: 0.5, label: 'প্রতি ভুলে -০.৫০', shortLabel: '-০.৫০ / ভুল' },
+];
+
 export interface SubjectInfo {
   code: SubjectCode;
   bnName: string;
@@ -154,6 +166,7 @@ export interface ExamDocument {
   chapter?: string;
   isActive: boolean;
   sourceType: 'ai' | 'json' | 'seed';
+  negativeMarking?: NegativeMarkPenalty;
   questionCount: number;
   questions: MCQQuestion[];
   createdBy: string;
@@ -225,6 +238,8 @@ export interface ExamReport {
   correct: number;
   wrong: number;
   unanswered: number;
+  negativeMarking: NegativeMarkPenalty;
+  negativeDeduction: number;
   gradeLabel: string;
   assessmentTitle: string;
   assessmentMessage: string;

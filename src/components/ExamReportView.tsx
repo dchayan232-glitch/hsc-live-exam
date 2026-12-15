@@ -17,6 +17,7 @@ import { ExamReport } from '../types/exam';
 import {
   BANGLA_OPTION_LABELS,
   formatClock,
+  formatNegativeMarkingLabelBn,
   toBanglaDigits,
 } from '../utils/examEngine';
 
@@ -97,13 +98,20 @@ export const ExamReportView: React.FC<ExamReportViewProps> = ({
 
           <div className="flex items-baseline gap-5 border-t border-slate-100 pt-4 md:border-t-0 md:pt-0">
             <div>
-              <div className="text-xs font-medium text-slate-500">প্রাপ্ত নম্বর</div>
+              <div className="text-xs font-medium text-slate-500">
+                {report.negativeMarking > 0 ? 'নিট প্রাপ্ত নম্বর' : 'প্রাপ্ত নম্বর'}
+              </div>
               <div className="mt-0.5 text-3xl font-bold text-slate-900 tabular-nums sm:text-4xl">
                 {toBanglaDigits(report.score)}
                 <span className="text-lg font-medium text-slate-400">
                   /{toBanglaDigits(report.totalQuestions)}
                 </span>
               </div>
+              {report.negativeMarking > 0 && (
+                <div className="mt-1 text-[11px] font-semibold text-rose-700 tabular-nums">
+                  কর্তন: -{toBanglaDigits(report.negativeDeduction)} ({formatNegativeMarkingLabelBn(report.negativeMarking)})
+                </div>
+              )}
             </div>
             <div className="h-10 w-px bg-slate-200" aria-hidden="true" />
             <div>
@@ -135,6 +143,11 @@ export const ExamReportView: React.FC<ExamReportViewProps> = ({
             <div className="mt-1.5 text-2xl font-bold text-red-900 tabular-nums">
               {toBanglaDigits(report.wrong)}
             </div>
+            {report.negativeMarking > 0 && (
+              <div className="mt-0.5 text-[11px] font-semibold text-red-700 tabular-nums">
+                -{toBanglaDigits(report.negativeDeduction)} নম্বর কর্তন
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 sm:p-4">

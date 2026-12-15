@@ -3,6 +3,7 @@ import {
   ExamReport,
   LiveExamState,
   MCQQuestion,
+  NegativeMarkPenalty,
   QuestionAttemptState,
   StudentInfo,
   SubjectCode,
@@ -10,6 +11,27 @@ import {
   TopicReportItem,
   DifficultyReportItem,
 } from '../types/exam';
+
+export function normalizeNegativeMarking(raw: unknown): NegativeMarkPenalty {
+  const num = typeof raw === 'string' ? Number(raw.trim()) : Number(raw);
+  if (num === 0.25) return 0.25;
+  if (num === 0.5) return 0.5;
+  return 0;
+}
+
+export function formatNegativeMarkingLabelBn(penalty: unknown): string {
+  const normalized = normalizeNegativeMarking(penalty);
+  if (normalized === 0.25) return 'প্রতি ভুলে -০.২৫ নেগেটিভ মার্কিং';
+  if (normalized === 0.5) return 'প্রতি ভুলে -০.৫০ নেগেটিভ মার্কিং';
+  return 'নেগেটিভ মার্কিং নেই';
+}
+
+export function formatNegativeMarkingShortBn(penalty: unknown): string {
+  const normalized = normalizeNegativeMarking(penalty);
+  if (normalized === 0.25) return 'নেগেটিভ: -০.২৫';
+  if (normalized === 0.5) return 'নেগেটিভ: -০.৫০';
+  return 'নেগেটিভ নেই';
+}
 
 export const QUESTION_BASE_SECONDS = 30;
 export const RESULTS_WEBHOOK_URL =
@@ -331,9 +353,11 @@ export function buildExamReport(
     }
   });
 
-  const score = correct;
+  const negativeMarking = normalizeNegativeMarking(exam.negativeMarking);
+  const negativeDeduction = Math.round(wrong * negativeMarking * 100) / 100;
+  const score = Math.round((correct - negativeDeduction) * 100) / 100;
   const percentage =
-    totalQuestions > 0 ? Math.round((correct / totalQuestions) * 1000) / 10 : 0;
+    totalQuestions > 0 ? Math.round((score / totalQuestions) * 1000) / 10 : 0;
 
   const topicStats: TopicReportItem[] = Array.from(topicMap.entries())
     .map(([topic, s]) => ({
@@ -372,6 +396,12 @@ export function buildExamReport(
 
   // Build actionable Bangla revision tips
   const revisionTips: string[] = [];
+  if (negativeMarking > 0 && wrong > 0) {
+    revisionTips.push(
+      `নেগেটিভ মার্কিং সতর্কতা: ${toBanglaDigits(wrong)}টি ভুল উত্তরের জন্য ${toBanglaDigits(negativeDeduction)} নম্বর কাটা গেছে (প্রতি ভুলে -${toBanglaDigits(negativeMarking)})। নিশ্চিত না হয়ে অনুমান করে উত্তর দেবেন না।`
+    );
+  }
+
   const weakTopics = topicStats.filter((t) => t.percentage < 60).slice(0, 3);
   if (weakTopics.length > 0) {
     revisionTips.push(
@@ -426,6 +456,8 @@ export function buildExamReport(
     correct,
     wrong,
     unanswered,
+    negativeMarking,
+    negativeDeduction,
     gradeLabel,
     assessmentTitle,
     assessmentMessage,
@@ -473,6 +505,7 @@ export interface ParsedExamPayload {
   examTitle: string;
   paper?: string;
   chapter?: string;
+  negativeMarking?: NegativeMarkPenalty;
   questions: MCQQuestion[];
 }
 
@@ -502,6 +535,19 @@ export function parseAndValidateExamJson(
   const examTitle = typeof obj.examTitle === 'string' ? obj.examTitle.trim() : '';
   if (examTitle.length < 2 || examTitle.length > 200) {
     return { ok: false, error: 'examTitle অবশ্যই ২ থেকে ২০০ অক্ষরের মধ্যে হতে হবে।' };
+  }
+
+  let parsedNegativeMarking: NegativeMarkPenalty | undefined;
+  const rawNeg = obj.negativeMarking ?? obj.negativeMark;
+  if (rawNeg !== undefined && rawNeg !== null && rawNeg !== '') {
+    const numNeg = Number(rawNeg);
+    if (numNeg !== 0 && numNeg !== 0.25 && numNeg !== 0.5) {
+      return {
+        ok: false,
+        error: 'negativeMarking অবশ্যই 0, 0.25 অথবা 0.5 হতে হবে।',
+      };
+    }
+    parsedNegativeMarking = numNeg;
   }
 
   if (!Array.isArray(obj.questions) || obj.questions.length === 0) {
@@ -571,6 +617,7 @@ export function parseAndValidateExamJson(
       examTitle,
       paper: typeof obj.paper === 'string' ? obj.paper.trim().slice(0, 100) : undefined,
       chapter: typeof obj.chapter === 'string' ? obj.chapter.trim().slice(0, 150) : undefined,
+      negativeMarking: parsedNegativeMarking,
       questions: validatedQuestions,
     },
   };

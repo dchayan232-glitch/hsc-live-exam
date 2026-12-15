@@ -43,3 +43,11 @@ test('firestore.rules supports custom subjects and 100/200+ question exams', () 
   assert.match(rulesContent, /item\.id <= 10000/);
 });
 
+test('firestore.rules validates negativeMarking values (0, 0.25, 0.5) and permits admin updates', () => {
+  assert.match(rulesContent, /'negativeMarking'/);
+  assert.match(rulesContent, /data\.negativeMarking == 0\.25/);
+  assert.match(rulesContent, /data\.negativeMarking == 0\.5/);
+  assert.match(rulesContent, /affectedKeys\(\)\.hasOnly\(\['negativeMarking', 'updatedAt'\]\)/);
+});
+
+

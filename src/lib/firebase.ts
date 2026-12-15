@@ -22,7 +22,8 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { ExamDocument, SubjectCode } from '../types/exam';
+import { ExamDocument, NegativeMarkPenalty, SubjectCode } from '../types/exam';
+import { normalizeNegativeMarking } from '../utils/examEngine';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -196,12 +197,15 @@ export async function publishExamToFirestore(
 
   const sanitizedSubject = exam.subject.trim().slice(0, 80);
 
+  const negativeMarking = normalizeNegativeMarking(exam.negativeMarking);
+
   const payload: Record<string, unknown> = {
     id: safeId,
     subject: sanitizedSubject,
     examTitle: exam.examTitle.trim().slice(0, 200),
     isActive: Boolean(exam.isActive),
     sourceType: exam.sourceType,
+    negativeMarking,
     questionCount: exam.questions.length,
     questions: exam.questions.map((q, idx) => ({
       id: idx + 1,
@@ -231,6 +235,7 @@ export async function publishExamToFirestore(
       ...exam,
       id: safeId,
       subject: sanitizedSubject,
+      negativeMarking,
       questionCount: exam.questions.length,
       createdBy: user.uid,
       isLocalOnly: false,
@@ -248,6 +253,21 @@ export async function toggleExamVisibilityInFirestore(
   try {
     await updateDoc(doc(db, 'exams', examId), {
       isActive: nextIsActive,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateExamNegativeMarkingInFirestore(
+  examId: string,
+  negativeMarking: NegativeMarkPenalty
+): Promise<void> {
+  const path = `exams/${examId}`;
+  try {
+    await updateDoc(doc(db, 'exams', examId), {
+      negativeMarking: normalizeNegativeMarking(negativeMarking),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

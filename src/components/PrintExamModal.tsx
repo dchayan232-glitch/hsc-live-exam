@@ -4,6 +4,7 @@ import { ExamDocument, getSubjectMeta } from '../types/exam';
 import {
   BANGLA_OPTION_LABELS,
   formatDurationLabelBn,
+  formatNegativeMarkingLabelBn,
   getOverallExamSeconds,
   toBanglaDigits,
 } from '../utils/examEngine';
@@ -88,6 +89,7 @@ export const PrintExamModal: React.FC<PrintExamModalProps> = ({ exam, onClose })
               <span>
                 সময়: {formatDurationLabelBn(getOverallExamSeconds(exam.questions.length))}
               </span>
+              <span>{formatNegativeMarkingLabelBn(exam.negativeMarking)}</span>
               <span>
                 কপি: {viewMode === 'paper' ? 'শিক্ষার্থীর প্রশ্নপত্র' : 'শিক্ষকের উত্তরপত্র ও ব্যাখ্যা'}
               </span>

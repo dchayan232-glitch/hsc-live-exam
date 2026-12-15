@@ -23,7 +23,10 @@ import {
 } from '../types/exam';
 import {
   formatDurationLabelBn,
+  formatNegativeMarkingLabelBn,
+  formatNegativeMarkingShortBn,
   getOverallExamSeconds,
+  normalizeNegativeMarking,
   toBanglaDigits,
 } from '../utils/examEngine';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -109,6 +112,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
     const totalDurationLabel = formatDurationLabelBn(
       getOverallExamSeconds(selectedExam.questions.length)
     );
+    const negPenalty = normalizeNegativeMarking(selectedExam.negativeMarking);
     return (
       <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
         <button
@@ -130,6 +134,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
             <span>{toBanglaDigits(selectedExam.questions.length)}টি এমসিকিউ</span>
             <span aria-hidden="true">·</span>
             <span>{totalDurationLabel} লাইভ পরীক্ষা</span>
+            <span aria-hidden="true">·</span>
+            <span className={negPenalty > 0 ? 'font-semibold text-rose-700' : 'text-slate-600'}>
+              {formatNegativeMarkingShortBn(negPenalty)}
+            </span>
           </div>
 
           <h1 className="mt-2 text-xl font-bold leading-snug text-slate-900 sm:text-2xl text-balance">
@@ -160,7 +168,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-xs font-bold text-blue-700 tabular-nums pt-0.5">০৪.</span>
-                <span>সম্পূর্ণ পরীক্ষা সাবমিট করার আগে কোনো সঠিক উত্তর বা নম্বর দেখানো হবে না।</span>
+                <span>
+                  {negPenalty > 0
+                    ? `নেগেটিভ মার্কিং: প্রতিটি ভুল উত্তরের জন্য ${toBanglaDigits(negPenalty)} নম্বর কাটা হবে। অনুত্তরিত প্রশ্নে নম্বর কাটা যাবে না।`
+                    : 'এই পরীক্ষায় কোনো নেগেটিভ মার্কিং নেই; ভুল উত্তরের জন্য কোনো নম্বর কাটা হবে না।'}
+                </span>
               </li>
             </ul>
           </div>
@@ -306,13 +318,26 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ exams, loading, on
                     <span>
                       {formatDurationLabelBn(getOverallExamSeconds(exam.questions.length))}
                     </span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={
+                        normalizeNegativeMarking(exam.negativeMarking) > 0
+                          ? 'font-semibold text-rose-700'
+                          : 'text-slate-500'
+                      }
+                    >
+                      {formatNegativeMarkingShortBn(exam.negativeMarking)}
+                    </span>
                   </div>
                   <h2 className="mt-2 text-lg font-bold leading-snug text-slate-900">
                     {exam.examTitle}
                   </h2>
                   <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
-                    <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                    <span>প্রশ্নপ্রতি ৩০ সেকেন্ড + বোনাস টাইম ব্যাংক · এককালীন অপশন লক</span>
+                    <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                    <span>
+                      প্রশ্নপ্রতি ৩০ সেকেন্ড + বোনাস টাইম ব্যাংক ·{' '}
+                      {formatNegativeMarkingLabelBn(exam.negativeMarking)}
+                    </span>
                   </p>
                 </div>
 

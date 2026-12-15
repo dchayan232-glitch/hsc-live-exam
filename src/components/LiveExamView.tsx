@@ -16,7 +16,9 @@ import {
   QUESTION_BASE_SECONDS,
   createInitialLiveExamState,
   formatClock,
+  formatNegativeMarkingShortBn,
   lockAnswerOption,
+  normalizeNegativeMarking,
   submitLiveExam,
   tickLiveExam,
   toBanglaDigits,
@@ -188,8 +190,18 @@ export const LiveExamView: React.FC<LiveExamViewProps> = ({ exam, student, onCom
         {/* Question Card Column */}
         <section aria-live="polite" className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500">
-            <span className="truncate max-w-full">{exam.examTitle}</span>
-            <span className="tabular-nums text-slate-600">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="truncate max-w-full">{exam.examTitle}</span>
+              {normalizeNegativeMarking(exam.negativeMarking) > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-semibold text-rose-700 shrink-0">
+                    {formatNegativeMarkingShortBn(exam.negativeMarking)}
+                  </span>
+                </>
+              )}
+            </div>
+            <span className="tabular-nums text-slate-600 shrink-0">
               উত্তর লকড: {toBanglaDigits(answeredCount)} / {toBanglaDigits(totalQuestions)}
             </span>
           </div>

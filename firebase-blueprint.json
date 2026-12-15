@@ -43,6 +43,11 @@
           "enum": ["ai", "json", "seed"],
           "description": "Origin of the exam questions."
         },
+        "negativeMarking": {
+          "type": "number",
+          "enum": [0, 0.25, 0.5],
+          "description": "Optional negative mark penalty per wrong answer (0, 0.25, or 0.5)."
+        },
         "questionCount": {
           "type": "integer",
           "description": "Total number of MCQ items in the exam."

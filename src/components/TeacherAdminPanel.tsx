@@ -22,6 +22,8 @@ import {
   ExamDocument,
   KnowledgeBaseStatus,
   MCQQuestion,
+  NEGATIVE_MARKING_OPTIONS,
+  NegativeMarkPenalty,
   SUBJECTS,
   SubjectCode,
   getSubjectMeta,
@@ -29,7 +31,10 @@ import {
 import {
   BANGLA_OPTION_LABELS,
   formatDurationLabelBn,
+  formatNegativeMarkingLabelBn,
+  formatNegativeMarkingShortBn,
   getOverallExamSeconds,
+  normalizeNegativeMarking,
   parseAndValidateExamJson,
   toBanglaDigits,
 } from '../utils/examEngine';
@@ -59,9 +64,11 @@ interface TeacherAdminPanelProps {
     paper?: string;
     chapter?: string;
     sourceType: 'ai' | 'json' | 'seed';
+    negativeMarking?: NegativeMarkPenalty;
     questions: MCQQuestion[];
   }) => Promise<{ persistedToFirestore: boolean }>;
   onToggleExamActive: (exam: ExamDocument) => Promise<void>;
+  onUpdateNegativeMarking: (exam: ExamDocument, penalty: NegativeMarkPenalty) => Promise<void>;
   onDeleteExam: (exam: ExamDocument) => Promise<void>;
   onLockPanel: () => void;
 }
@@ -116,6 +123,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
   exams,
   onPublishExam,
   onToggleExamActive,
+  onUpdateNegativeMarking,
   onDeleteExam,
   onLockPanel,
 }) => {
@@ -151,6 +159,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
 
   const [paperInput, setPaperInput] = useState('১ম পত্র');
   const [chapterInput, setChapterInput] = useState('');
+  const [aiNegativeMarking, setAiNegativeMarking] = useState<NegativeMarkPenalty>(0);
   const [generatingAi, setGeneratingAi] = useState(false);
   const [aiError, setAiError] = useState('');
   const [aiPreview, setAiPreview] = useState<{
@@ -165,11 +174,13 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
   // --- Tab 2: Manual JSON Import state ---
   const [jsonInput, setJsonInput] = useState('');
   const [jsonError, setJsonError] = useState('');
+  const [jsonNegativeMarking, setJsonNegativeMarking] = useState<NegativeMarkPenalty>(0);
   const [jsonPreview, setJsonPreview] = useState<{
     subject: SubjectCode;
     examTitle: string;
     paper?: string;
     chapter?: string;
+    negativeMarking?: NegativeMarkPenalty;
     questions: MCQQuestion[];
   } | null>(null);
   const [publishingJson, setPublishingJson] = useState(false);
@@ -547,6 +558,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
     try {
       const result = await onPublishExam({
         ...aiPreview,
+        negativeMarking: aiNegativeMarking,
         sourceType: 'ai',
       });
       setAiPreview(null);
@@ -576,6 +588,9 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
       setJsonError(result.error);
       return;
     }
+    if (result.data.negativeMarking !== undefined) {
+      setJsonNegativeMarking(result.data.negativeMarking);
+    }
     setJsonPreview(result.data);
   };
 
@@ -586,6 +601,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
     try {
       const result = await onPublishExam({
         ...jsonPreview,
+        negativeMarking: jsonNegativeMarking,
         sourceType: 'json',
       });
       setJsonPreview(null);
@@ -1030,6 +1046,34 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                   />
                 </div>
 
+                <div>
+                  <span className="block text-sm font-semibold text-slate-800">
+                    নেগেটিভ মার্কিং (Negative Marking)
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-label="নেগেটিভ মার্কিং নির্বাচন"
+                    className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3"
+                  >
+                    {NEGATIVE_MARKING_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={aiNegativeMarking === opt.value}
+                        onClick={() => setAiNegativeMarking(opt.value)}
+                        className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                          aiNegativeMarking === opt.value
+                            ? 'border-blue-600 bg-blue-50 text-blue-900'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {aiError && (
                   <div
                     role="alert"
@@ -1074,7 +1118,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                       <p className="mt-1 text-xs text-slate-600 tabular-nums">
                         মোট {toBanglaDigits(aiPreview.questions.length)} প্রশ্ন · সহজ:{' '}
                         {toBanglaDigits(c.easy)} · মধ্যম: {toBanglaDigits(c.med)} · কঠিন:{' '}
-                        {toBanglaDigits(c.hard)}
+                        {toBanglaDigits(c.hard)} · {formatNegativeMarkingShortBn(aiNegativeMarking)}
                       </p>
                     );
                   })()}
@@ -1163,9 +1207,37 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                 setJsonInput(e.target.value);
                 if (jsonError) setJsonError('');
               }}
-              placeholder='{ "subject": "Physics", "examTitle": "...", "questions": [{ "id": 1, "topic": "", "difficulty": "সহজ", "source": "", "question": "", "options": ["","","",""], "answer": 0, "explanation": "" }] }'
+              placeholder='{ "subject": "Physics", "examTitle": "...", "negativeMarking": 0.25, "questions": [{ "id": 1, "topic": "", "difficulty": "সহজ", "source": "", "question": "", "options": ["","","",""], "answer": 0, "explanation": "" }] }'
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 p-3.5 font-mono text-xs leading-relaxed text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             />
+          </div>
+
+          <div className="mt-4">
+            <span className="block text-sm font-semibold text-slate-800">
+              নেগেটিভ মার্কিং (প্রতি ভুল উত্তরের জন্য কর্তন)
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="JSON পরীক্ষার নেগেটিভ মার্কিং"
+              className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3"
+            >
+              {NEGATIVE_MARKING_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={jsonNegativeMarking === opt.value}
+                  onClick={() => setJsonNegativeMarking(opt.value)}
+                  className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    jsonNegativeMarking === opt.value
+                      ? 'border-blue-600 bg-blue-50 text-blue-900'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {jsonError && (
@@ -1209,7 +1281,8 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                 <span className="text-xs font-semibold text-emerald-700">
                   {getSubjectMeta(jsonPreview.subject).bnName} ·{' '}
                   {toBanglaDigits(jsonPreview.questions.length)}টি প্রশ্ন বৈধ · মোট সময়{' '}
-                  {formatDurationLabelBn(getOverallExamSeconds(jsonPreview.questions.length))}
+                  {formatDurationLabelBn(getOverallExamSeconds(jsonPreview.questions.length))} ·{' '}
+                  {formatNegativeMarkingShortBn(jsonNegativeMarking)}
                 </span>
               </div>
               <div className="mt-4 max-h-[380px] space-y-3 overflow-y-auto pr-1">
@@ -1289,6 +1362,16 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                         <span aria-hidden="true">·</span>
                         <span
                           className={
+                            normalizeNegativeMarking(exam.negativeMarking) > 0
+                              ? 'font-semibold text-rose-700'
+                              : 'text-slate-500'
+                          }
+                        >
+                          {formatNegativeMarkingLabelBn(exam.negativeMarking)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={
                             exam.isActive
                               ? 'font-semibold text-emerald-700'
                               : 'font-semibold text-slate-500'
@@ -1309,6 +1392,28 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <select
+                        aria-label={`${exam.examTitle} এর নেগেটিভ মার্কিং`}
+                        disabled={isBusy}
+                        value={String(normalizeNegativeMarking(exam.negativeMarking))}
+                        onChange={async (e) => {
+                          const nextVal = normalizeNegativeMarking(e.target.value);
+                          setBusyExamId(exam.id);
+                          try {
+                            await onUpdateNegativeMarking(exam, nextVal);
+                          } finally {
+                            setBusyExamId(null);
+                          }
+                        }}
+                        className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-400 focus:border-blue-600 focus:outline-none cursor-pointer"
+                      >
+                        {NEGATIVE_MARKING_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={String(opt.value)}>
+                            {opt.shortLabel}
+                          </option>
+                        ))}
+                      </select>
+
                       <button
                         type="button"
                         disabled={isBusy}

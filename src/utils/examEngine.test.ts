@@ -234,4 +234,58 @@ test('parseAndValidateExamJson accepts arbitrary subjects and 100 or 200+ questi
     })
   );
   assert.equal(emptySubject.ok, false);
+
+  const invalidNeg = parseAndValidateExamJson(
+    JSON.stringify({
+      subject: 'Physics',
+      examTitle: 'Test Neg',
+      negativeMarking: 1.5,
+      questions: [
+        {
+          id: 1,
+          topic: 'T',
+          difficulty: 'সহজ',
+          source: 'S',
+          question: 'Q?',
+          options: ['A', 'B', 'C', 'D'],
+          answer: 0,
+          explanation: 'E',
+        },
+      ],
+    })
+  );
+  assert.equal(invalidNeg.ok, false);
 });
+
+test('buildExamReport applies 0.25 and 0.5 negative marking penalties accurately', () => {
+  // 4 questions: Q0 correct, Q1 wrong, Q2 wrong, Q3 unanswered -> correct=1, wrong=2, unanswered=1
+  const exam025: ExamDocument = { ...makeMockExam(4), negativeMarking: 0.25 };
+  let state025 = createInitialLiveExamState(4);
+  state025 = lockAnswerOption(state025, 0, 0); // correct (answer=0)
+  state025 = lockAnswerOption(state025, 1, 0); // wrong (answer=1)
+  state025 = lockAnswerOption(state025, 2, 0); // wrong (answer=2)
+  state025 = submitLiveExam(state025, false);
+
+  const report025 = buildExamReport(
+    exam025,
+    { studentName: 'সাব্বির', studentRoll: '101' },
+    state025
+  );
+  assert.equal(report025.negativeMarking, 0.25);
+  assert.equal(report025.negativeDeduction, 0.5);
+  assert.equal(report025.score, 0.5);
+  assert.equal(report025.percentage, 12.5);
+  assert.equal(report025.webhookPayload.score, 0.5);
+
+  const exam05: ExamDocument = { ...makeMockExam(4), negativeMarking: 0.5 };
+  const report05 = buildExamReport(
+    exam05,
+    { studentName: 'সাব্বির', studentRoll: '101' },
+    state025
+  );
+  assert.equal(report05.negativeMarking, 0.5);
+  assert.equal(report05.negativeDeduction, 1);
+  assert.equal(report05.score, 0);
+  assert.equal(report05.percentage, 0);
+});
+
