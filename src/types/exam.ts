@@ -147,14 +147,18 @@ export function getSubjectMeta(subject: string): SubjectInfo {
   };
 }
 
+export type QuestionType = 'mcq' | 'sba' | 'true_false' | 'true_false_multi';
+
 export interface MCQQuestion {
   id: number;
+  questionType?: QuestionType;
   topic: string;
   difficulty: DifficultyLevel | string;
   source: string;
   question: string;
-  options: [string, string, string, string];
-  answer: number; // 0 | 1 | 2 | 3
+  options: string[]; // 2 to 6 options (True/False = 2, Standard/SBA/Multi-TF = 4, 5, or 6)
+  answer: number; // 0 .. options.length - 1 (for single-choice mcq/sba/true_false)
+  tfAnswers?: boolean[]; // Per-stem True/False answers when questionType === 'true_false_multi'
   explanation: string;
 }
 
@@ -182,6 +186,7 @@ export interface StudentInfo {
 
 export interface QuestionAttemptState {
   selectedOption: number | null;
+  tfSelections?: Array<boolean | null>;
   remainingSec: number;
   timeSpentSec: number;
   expired: boolean;

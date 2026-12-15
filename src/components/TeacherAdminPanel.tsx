@@ -29,11 +29,12 @@ import {
   getSubjectMeta,
 } from '../types/exam';
 import {
-  BANGLA_OPTION_LABELS,
   formatDurationLabelBn,
   formatNegativeMarkingLabelBn,
   formatNegativeMarkingShortBn,
+  getOptionLabel,
   getOverallExamSeconds,
+  getQuestionTypeBadgeLabel,
   normalizeNegativeMarking,
   parseAndValidateExamJson,
   toBanglaDigits,
@@ -52,6 +53,7 @@ import {
   splitPdfIntoChunks,
 } from '../utils/pdfChunker';
 import { PrintExamModal } from './PrintExamModal';
+import { FormattedText } from './FormattedText';
 
 interface TeacherAdminPanelProps {
   teacherToken: string;
@@ -78,37 +80,68 @@ type AdminTab = 'ai' | 'json' | 'manage';
 const SAMPLE_JSON_TEMPLATE = JSON.stringify(
   {
     subject: 'Physics',
-    examTitle: 'পদার্থবিজ্ঞান ১ম পত্র — অধ্যায় ৩: গতিবিদ্যা (মডেল টেস্ট)',
+    examTitle: 'নমুনা মডেল টেস্ট (৪/৫/৬ অপশন, SBA ও True/False)',
+    negativeMarking: 0.25,
     questions: [
       {
         id: 1,
+        type: 'mcq',
         topic: 'প্রাসের গতি',
         difficulty: 'সহজ',
         source: 'তপন স্যার / ঢাকা বোর্ড ২০২৩',
-        question: 'প্রাসের গতিপথের আকৃতি কীরূপ?',
+        question: 'প্রাসের <u>গতিপথের আকৃতি</u> কীরূপ?',
         options: ['বৃত্তাকার', 'পরাবৃত্তাকার', 'উপবৃত্তাকার', 'সরলরৈখিক'],
         answer: 1,
-        explanation: 'অভিকর্ষজ ত্বরণের প্রভাবে নিক্ষিপ্ত বস্তুর গতিপথ পরাবৃত্তাকার (Parabolic) হয়।',
+        explanation: 'অভিকর্ষজ ত্বরণের প্রভাবে নিক্ষিপ্ত বস্তুর গতিপথ <b>পরাবৃত্তাকার</b> হয়।',
       },
       {
         id: 2,
-        topic: 'সর্বাধিক পাল্লা',
+        type: 'sba',
+        topic: 'ভেক্টর বিশ্লেষণ',
         difficulty: 'মধ্যম',
-        source: 'রাজশাহী বোর্ড ২০২২',
-        question: 'প্রাসের অনুভূমিক পাল্লা সর্বাধিক হওয়ার জন্য নিক্ষেপণ কোণ কত হতে হবে?',
-        options: ['30°', '45°', '60°', '90°'],
-        answer: 1,
-        explanation: 'R = (v₀² sin 2θ)/g; sin 2θ = 1 হলে θ = 45° কোণে পাল্লা সর্বাধিক হয়।',
+        source: 'SBA নমুনা (৫ অপশন)',
+        question: 'নিচের কোনটি <u>একক ভেক্টরের</u> সবচেয়ে সঠিক বৈশিষ্ট্য?',
+        options: ['মান ০', 'মান ১', 'মান অসীম', 'দিক নির্দিষ্ট নয়', 'মাত্রা ভরের সমান'],
+        answer: 'B',
+        explanation: 'একক ভেক্টরের মান সর্বদা ১ এবং একটি নির্দিষ্ট দিক থাকে।',
       },
       {
         id: 3,
-        topic: 'গতির সমীকরণ',
+        type: 'mcq',
+        topic: 'SI একক',
+        difficulty: 'সহজ',
+        source: '৬-অপশন নমুনা',
+        question: 'নিচের কোনটি তাপমাত্রার SI একক?',
+        options: ['সেলসিয়াস', 'ফারেনহাইট', 'কেলভিন', 'জুল', 'ওয়াট', 'অ্যাম্পিয়ার'],
+        answer: 'C',
+        explanation: 'আন্তর্জাতিক পদ্ধতিতে (SI) তাপমাত্রার একক কেলভিন (K)।',
+      },
+      {
+        id: 4,
+        type: 'true_false',
+        topic: 'মৌলিক ধারণা',
+        difficulty: 'সহজ',
+        source: 'একক True/False',
+        question: 'বেগ একটি স্কেলার রাশি।',
+        answer: false,
+        explanation: 'বেগের মান ও দিক উভয়ই থাকায় এটি ভেক্টর রাশি।',
+      },
+      {
+        id: 5,
+        type: 'tf',
+        topic: 'গতির সূত্র',
         difficulty: 'কঠিন',
-        source: 'বুয়েট ভর্তি মান',
-        question: 'স্থির অবস্থান থেকে সমত্বরণে চলমান একটি বস্তু প্রথম ৪ সেকেন্ডে ৩২ মিটার অতিক্রম করলে ত্বরণ কত?',
-        options: ['2 m/s²', '4 m/s²', '8 m/s²', '16 m/s²'],
-        answer: 1,
-        explanation: 's = ½at² => 32 = ½ × a × 16 => 8a = 32 => a = 4 m/s²।',
+        source: 'মাল্টি-স্টেম True/False',
+        question: 'সরণ ও দূরত্ব সম্পর্কে নিচের বিবৃতিগুলোর সত্য/মিথ্যা নির্ণয় করো:',
+        options: [
+          'সরণ একটি ভেক্টর রাশি',
+          'দূরত্ব ঋণাত্মক হতে পারে',
+          'বৃত্তাকার পথে পূর্ণ আবর্তনে সরণ শূন্য হয়',
+          'সরণের মান কখনো দূরত্বের চেয়ে বেশি হয় না',
+          'বেগের পরিবর্তনের হারকে ত্বরণ বলে',
+        ],
+        answers: 'TFTTT',
+        explanation: 'দূরত্ব স্কেলার হওয়ায় কখনো ঋণাত্মক হয় না; বাকি বিবৃতিগুলো সত্য।',
       },
     ],
   },
@@ -159,6 +192,10 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
 
   const [paperInput, setPaperInput] = useState('১ম পত্র');
   const [chapterInput, setChapterInput] = useState('');
+  const [aiQuestionMode, setAiQuestionMode] = useState<
+    'mcq' | 'sba' | 'true_false' | 'true_false_multi' | 'mixed'
+  >('mcq');
+  const [aiOptionCount, setAiOptionCount] = useState<4 | 5 | 6>(4);
   const [aiNegativeMarking, setAiNegativeMarking] = useState<NegativeMarkPenalty>(0);
   const [generatingAi, setGeneratingAi] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -533,6 +570,8 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
           subject: kbSubject,
           paper: paperInput.trim(),
           chapter: cleanChapter,
+          questionType: aiQuestionMode,
+          optionCount: aiOptionCount,
         }),
       });
       const data = await res.json();
@@ -1046,6 +1085,72 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                   />
                 </div>
 
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="ai-question-mode"
+                      className="block text-sm font-semibold text-slate-800"
+                    >
+                      প্রশ্নের ধরন (Question Type)
+                    </label>
+                    <select
+                      id="ai-question-mode"
+                      value={aiQuestionMode}
+                      onChange={(e) =>
+                        setAiQuestionMode(
+                          e.target.value as
+                            | 'mcq'
+                            | 'sba'
+                            | 'true_false'
+                            | 'true_false_multi'
+                            | 'mixed'
+                        )
+                      }
+                      className="mt-1.5 w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    >
+                      <option value="mcq">সাধারণ MCQ</option>
+                      <option value="sba">SBA (Single Best Answer)</option>
+                      <option value="true_false">True / False (সত্য / মিথ্যা)</option>
+                      <option value="true_false_multi">মাল্টি-স্টেম True / False</option>
+                      <option value="mixed">সমন্বিত (MCQ + SBA + T/F)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <span className="block text-sm font-semibold text-slate-800">
+                      অপশন সংখ্যা (Options)
+                    </span>
+                    <div
+                      role="radiogroup"
+                      aria-label="অপশন সংখ্যা নির্বাচন"
+                      className="mt-1.5 grid grid-cols-3 gap-2"
+                    >
+                      {([4, 5, 6] as const).map((cnt) => {
+                        const disabledOpt = aiQuestionMode === 'true_false';
+                        return (
+                          <button
+                            key={cnt}
+                            type="button"
+                            role="radio"
+                            disabled={disabledOpt}
+                            aria-checked={!disabledOpt && aiOptionCount === cnt}
+                            onClick={() => setAiOptionCount(cnt)}
+                            className={`min-h-[42px] rounded-xl border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                              disabledOpt
+                                ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                                : aiOptionCount === cnt
+                                ? 'border-blue-600 bg-blue-50 text-blue-900 cursor-pointer'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer'
+                            }`}
+                          >
+                            {toBanglaDigits(cnt)} অপশন
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
                 <div>
                   <span className="block text-sm font-semibold text-slate-800">
                     নেগেটিভ মার্কিং (Negative Marking)
@@ -1138,33 +1243,62 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
               </div>
 
               <div className="mt-4 max-h-[460px] space-y-4 overflow-y-auto pr-1">
-                {aiPreview.questions.map((q, idx) => (
-                  <div key={q.id} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">
-                    <div className="text-xs text-slate-500">
-                      প্রশ্ন {toBanglaDigits(idx + 1)} · {q.topic} · {q.difficulty} · {q.source}
-                    </div>
-                    <p className="mt-1 text-sm font-bold text-slate-900">{q.question}</p>
-                    <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2 text-xs">
-                      {q.options.map((opt, optIdx) => (
-                        <div
-                          key={optIdx}
-                          className={`rounded-lg border px-2.5 py-1.5 ${
-                            optIdx === q.answer
-                              ? 'border-emerald-400 bg-emerald-50 font-bold text-emerald-900'
-                              : 'border-slate-200 bg-white text-slate-700'
-                          }`}
-                        >
-                          ({BANGLA_OPTION_LABELS[optIdx]}) {opt}
-                        </div>
-                      ))}
-                    </div>
-                    {q.explanation && (
-                      <p className="mt-2 text-xs text-slate-600">
-                        <strong>ব্যাখ্যা:</strong> {q.explanation}
+                {aiPreview.questions.map((q, idx) => {
+                  const typeBadge = getQuestionTypeBadgeLabel(q.questionType);
+                  const isMultiTf = q.questionType === 'true_false_multi' && Array.isArray(q.tfAnswers);
+                  return (
+                    <div key={q.id} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                        <span>প্রশ্ন {toBanglaDigits(idx + 1)}</span>
+                        {typeBadge && (
+                          <span className="rounded-sm border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+                            {typeBadge}
+                          </span>
+                        )}
+                        <span>· {q.topic} · {q.difficulty} · {q.source}</span>
+                      </div>
+                      <p className="mt-1 text-sm font-bold text-slate-900">
+                        <FormattedText text={q.question} />
                       </p>
-                    )}
-                  </div>
-                ))}
+                      <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2 text-xs">
+                        {q.options.map((opt, optIdx) => {
+                          const isSingleAns = !isMultiTf && optIdx === q.answer;
+                          const stemVal = isMultiTf ? q.tfAnswers![optIdx] : null;
+                          return (
+                            <div
+                              key={optIdx}
+                              className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                                isSingleAns
+                                  ? 'border-emerald-400 bg-emerald-50 font-bold text-emerald-900'
+                                  : 'border-slate-200 bg-white text-slate-700'
+                              }`}
+                            >
+                              <span>
+                                ({getOptionLabel(optIdx, q)}) <FormattedText text={opt} />
+                              </span>
+                              {stemVal !== null && (
+                                <span
+                                  className={`rounded-sm px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
+                                    stemVal
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-rose-100 text-rose-800'
+                                  }`}
+                                >
+                                  {stemVal ? 'T' : 'F'}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {q.explanation && (
+                        <p className="mt-2 text-xs text-slate-600">
+                          <strong>ব্যাখ্যা:</strong> <FormattedText text={q.explanation} />
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1178,7 +1312,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
             <div>
               <h2 className="text-lg font-bold text-slate-900">ম্যানুয়াল JSON ইমপোর্ট ব্যাকআপ</h2>
               <p className="mt-1 text-xs text-slate-600">
-                যেকোনো বিষয় (subject) এবং যেকোনো সংখ্যক প্রশ্ন (যেমন ১০০ বা ২০০+ MCQ) সহ JSON পেস্ট করুন — প্রশ্নপ্রতি ৩০ সেকেন্ড হিসেবে মোট সময় স্বয়ংক্রিয়ভাবে সেট হবে।
+                যেকোনো বিষয়, ১০০/২০০+ প্রশ্ন, ৪/৫/৬ অপশন, <code>SBA</code> (<code>"type": "sba"</code>), এবং একক/মাল্টি-স্টেম <code>True/False</code> (<code>"type": "tf"</code>) সমর্থিত — প্রশ্নে <code>&lt;u&gt;underline&lt;/u&gt;</code>, <code>__underline__</code>, <code>&lt;b&gt;bold&lt;/b&gt;</code>, <code>&lt;sup&gt;/&lt;sub&gt;</code>, এবং <code>A–F</code> বা <code>ক–চ</code> উত্তর ব্যবহার করা যাবে।
               </p>
             </div>
 
@@ -1207,7 +1341,7 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                 setJsonInput(e.target.value);
                 if (jsonError) setJsonError('');
               }}
-              placeholder='{ "subject": "Physics", "examTitle": "...", "negativeMarking": 0.25, "questions": [{ "id": 1, "topic": "", "difficulty": "সহজ", "source": "", "question": "", "options": ["","","",""], "answer": 0, "explanation": "" }] }'
+              placeholder='{ "subject": "Biology", "examTitle": "...", "questions": [{ "type": "sba", "question": "Identify the <u>underlined</u> structure:", "options": ["Opt A","Opt B","Opt C","Opt D","Opt E"], "answer": "E" }, { "type": "true_false", "question": "H2O is polar.", "answer": true }, { "type": "tf", "question": "Stems:", "options": ["S1","S2","S3","S4","S5"], "answers": "TFTTF" }] }'
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 p-3.5 font-mono text-xs leading-relaxed text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             />
           </div>
@@ -1286,16 +1420,36 @@ export const TeacherAdminPanel: React.FC<TeacherAdminPanelProps> = ({
                 </span>
               </div>
               <div className="mt-4 max-h-[380px] space-y-3 overflow-y-auto pr-1">
-                {jsonPreview.questions.map((q, idx) => (
-                  <div key={q.id} className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-sm">
-                    <p className="font-bold text-slate-900">
-                      {toBanglaDigits(idx + 1)}. {q.question}
-                    </p>
-                    <p className="mt-1 text-xs text-emerald-800 font-semibold">
-                      সঠিক উত্তর: ({BANGLA_OPTION_LABELS[q.answer]}) {q.options[q.answer]}
-                    </p>
-                  </div>
-                ))}
+                {jsonPreview.questions.map((q, idx) => {
+                  const typeBadge = getQuestionTypeBadgeLabel(q.questionType);
+                  const isMultiTf = q.questionType === 'true_false_multi' && Array.isArray(q.tfAnswers);
+                  return (
+                    <div key={q.id} className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-sm">
+                      <p className="font-bold text-slate-900">
+                        {toBanglaDigits(idx + 1)}.{' '}
+                        {typeBadge && (
+                          <span className="mr-1.5 inline-block rounded-sm border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800 align-middle">
+                            {typeBadge}
+                          </span>
+                        )}
+                        <FormattedText text={q.question} />
+                      </p>
+                      <p className="mt-1 text-xs text-emerald-800 font-semibold">
+                        সঠিক উত্তর:{' '}
+                        {isMultiTf ? (
+                          q.tfAnswers!
+                            .map((v, i) => `${getOptionLabel(i, q)}:${v ? 'T' : 'F'}`)
+                            .join(', ')
+                        ) : (
+                          <>
+                            ({getOptionLabel(q.answer, q)}){' '}
+                            <FormattedText text={q.options[q.answer] || ''} />
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

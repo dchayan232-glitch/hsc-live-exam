@@ -48,19 +48,32 @@ service cloud.firestore {
     function isValidQuestionItem(item) {
       return item is map &&
         item.keys().hasAll(['id', 'topic', 'difficulty', 'source', 'question', 'options', 'answer', 'explanation']) &&
-        item.keys().hasOnly(['id', 'topic', 'difficulty', 'source', 'question', 'options', 'answer', 'explanation']) &&
+        item.keys().hasOnly(['id', 'questionType', 'topic', 'difficulty', 'source', 'question', 'options', 'answer', 'tfAnswers', 'explanation']) &&
         item.id is int && item.id >= 1 && item.id <= 10000 &&
-        item.topic is string && item.topic.size() <= 200 &&
-        item.difficulty is string && item.difficulty.size() <= 40 &&
-        item.source is string && item.source.size() <= 200 &&
-        item.question is string && item.question.size() >= 1 && item.question.size() <= 2000 &&
-        item.options is list && item.options.size() == 4 &&
-        item.options[0] is string && item.options[0].size() <= 500 &&
-        item.options[1] is string && item.options[1].size() <= 500 &&
-        item.options[2] is string && item.options[2].size() <= 500 &&
-        item.options[3] is string && item.options[3].size() <= 500 &&
-        item.answer is int && item.answer >= 0 && item.answer <= 3 &&
-        item.explanation is string && item.explanation.size() <= 3000;
+        (!('questionType' in item) || (item.questionType is string && item.questionType in ['mcq', 'sba', 'true_false', 'true_false_multi'])) &&
+        item.topic is string && item.topic.size() <= 500 &&
+        item.difficulty is string && item.difficulty.size() <= 80 &&
+        item.source is string && item.source.size() <= 500 &&
+        item.question is string && item.question.size() >= 1 && item.question.size() <= 20000 &&
+        item.options is list && item.options.size() >= 2 && item.options.size() <= 6 &&
+        item.options[0] is string && item.options[0].size() >= 1 && item.options[0].size() <= 5000 &&
+        item.options[1] is string && item.options[1].size() >= 1 && item.options[1].size() <= 5000 &&
+        (item.options.size() < 3 || (item.options[2] is string && item.options[2].size() >= 1 && item.options[2].size() <= 5000)) &&
+        (item.options.size() < 4 || (item.options[3] is string && item.options[3].size() >= 1 && item.options[3].size() <= 5000)) &&
+        (item.options.size() < 5 || (item.options[4] is string && item.options[4].size() >= 1 && item.options[4].size() <= 5000)) &&
+        (item.options.size() < 6 || (item.options[5] is string && item.options[5].size() >= 1 && item.options[5].size() <= 5000)) &&
+        item.answer is int && item.answer >= 0 && item.answer < item.options.size() &&
+        (!('tfAnswers' in item) || (
+          item.tfAnswers is list &&
+          item.tfAnswers.size() == item.options.size() &&
+          item.tfAnswers[0] is bool &&
+          item.tfAnswers[1] is bool &&
+          (item.tfAnswers.size() < 3 || item.tfAnswers[2] is bool) &&
+          (item.tfAnswers.size() < 4 || item.tfAnswers[3] is bool) &&
+          (item.tfAnswers.size() < 5 || item.tfAnswers[4] is bool) &&
+          (item.tfAnswers.size() < 6 || item.tfAnswers[5] is bool)
+        )) &&
+        item.explanation is string && item.explanation.size() <= 20000;
     }
 
     function isValidExam(data) {
@@ -74,9 +87,9 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         isValidSubject(data.subject) &&
-        data.examTitle is string && data.examTitle.size() >= 2 && data.examTitle.size() <= 200 &&
-        (!('paper' in data) || (data.paper is string && data.paper.size() <= 100)) &&
-        (!('chapter' in data) || (data.chapter is string && data.chapter.size() <= 150)) &&
+        data.examTitle is string && data.examTitle.size() >= 2 && data.examTitle.size() <= 500 &&
+        (!('paper' in data) || (data.paper is string && data.paper.size() <= 200)) &&
+        (!('chapter' in data) || (data.chapter is string && data.chapter.size() <= 300)) &&
         data.isActive is bool &&
         data.sourceType is string && data.sourceType in ['ai', 'json', 'seed'] &&
         (!('negativeMarking' in data) || (data.negativeMarking is number && (data.negativeMarking == 0 || data.negativeMarking == 0.25 || data.negativeMarking == 0.5))) &&

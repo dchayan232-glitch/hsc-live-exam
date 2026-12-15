@@ -15,11 +15,15 @@ import {
 } from 'lucide-react';
 import { ExamReport } from '../types/exam';
 import {
-  BANGLA_OPTION_LABELS,
   formatClock,
   formatNegativeMarkingLabelBn,
+  getOptionLabel,
+  getQuestionTypeBadgeLabel,
+  isQuestionAnswered,
+  isQuestionCorrect,
   toBanglaDigits,
 } from '../utils/examEngine';
+import { FormattedText } from './FormattedText';
 
 interface ExamReportViewProps {
   report: ExamReport;
@@ -49,9 +53,9 @@ export const ExamReportView: React.FC<ExamReportViewProps> = ({
       }))
       .filter(({ question, attempt }) => {
         if (filter === 'all') return true;
-        if (filter === 'unanswered') return attempt.selectedOption === null;
-        if (filter === 'correct') return attempt.selectedOption === question.answer;
-        return attempt.selectedOption !== null && attempt.selectedOption !== question.answer;
+        if (filter === 'unanswered') return !isQuestionAnswered(question, attempt);
+        if (filter === 'correct') return isQuestionCorrect(question, attempt);
+        return isQuestionAnswered(question, attempt) && !isQuestionCorrect(question, attempt);
       });
   }, [report, filter]);
 
@@ -356,8 +360,9 @@ export const ExamReportView: React.FC<ExamReportViewProps> = ({
 
         <div className="mt-6 space-y-6">
           {filteredQuestions.map(({ question, attempt, index }) => {
-            const isCorrect = attempt.selectedOption === question.answer;
-            const isUnanswered = attempt.selectedOption === null;
+            const isUnanswered = !isQuestionAnswered(question, attempt);
+            const isCorrect = !isUnanswered && isQuestionCorrect(question, attempt);
+            const typeBadge = getQuestionTypeBadgeLabel(question.questionType);
 
             return (
               <article
@@ -369,6 +374,11 @@ export const ExamReportView: React.FC<ExamReportViewProps> = ({
                     <span className="font-bold text-slate-900 tabular-nums">
                       প্রশ্ন {toBanglaDigits(index + 1)}
                     </span>
+                    {typeBadge && (
+                      <span className="rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+                        {typeBadge}
+                      </span>
+                    )}
                     <span aria-hidden="true">·</span>
                     <span>{question.topic}</span>
                     <span aria-hidden="true">·</span>
@@ -407,51 +417,94 @@ export const ExamReportView: React.FC<ExamReportViewProps> = ({
                 </div>
 
                 <h3 className="mt-2 text-base font-bold leading-relaxed text-slate-900">
-                  {question.question}
+                  <FormattedText text={question.question} />
                 </h3>
 
-                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {question.options.map((opt, optIdx) => {
-                    const isAns = optIdx === question.answer;
-                    const isPicked = optIdx === attempt.selectedOption;
+                {question.questionType === 'true_false_multi' && Array.isArray(question.tfAnswers) ? (
+                  <div className="mt-3 space-y-2">
+                    {question.options.map((opt, optIdx) => {
+                      const expectedTf = question.tfAnswers![optIdx];
+                      const pickedTf = attempt.tfSelections?.[optIdx] ?? null;
+                      const stemMatched = pickedTf !== null && pickedTf === expectedTf;
+                      const stemMissed = pickedTf !== null && pickedTf !== expectedTf;
 
-                    let boxClass = 'border-slate-200 bg-white text-slate-700';
-                    if (isAns) {
-                      boxClass = 'border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold';
-                    } else if (isPicked && !isAns) {
-                      boxClass = 'border-red-400 bg-red-50 text-red-950 font-semibold';
-                    }
+                      return (
+                        <div
+                          key={optIdx}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${
+                            stemMatched
+                              ? 'border-emerald-400 bg-emerald-50/70 text-emerald-950'
+                              : stemMissed
+                              ? 'border-red-300 bg-red-50/70 text-red-950'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          <span className="flex items-start gap-2">
+                            <span className="font-bold shrink-0">
+                              ({getOptionLabel(optIdx, question)})
+                            </span>
+                            <span>
+                              <FormattedText text={opt} />
+                            </span>
+                          </span>
+                          <div className="flex items-center gap-2 text-xs font-bold shrink-0">
+                            <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-700">
+                              আপনার: {pickedTf === null ? '—' : pickedTf ? 'T' : 'F'}
+                            </span>
+                            <span className="rounded-md bg-emerald-700 px-2 py-0.5 text-white">
+                              সঠিক: {expectedTf ? 'T (সত্য)' : 'F (মিথ্যা)'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {question.options.map((opt, optIdx) => {
+                      const isAns = optIdx === question.answer;
+                      const isPicked = optIdx === attempt.selectedOption;
 
-                    return (
-                      <div
-                        key={optIdx}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${boxClass}`}
-                      >
-                        <span className="flex items-start gap-2">
-                          <span className="font-bold shrink-0">
-                            ({BANGLA_OPTION_LABELS[optIdx]})
+                      let boxClass = 'border-slate-200 bg-white text-slate-700';
+                      if (isAns) {
+                        boxClass = 'border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold';
+                      } else if (isPicked && !isAns) {
+                        boxClass = 'border-red-400 bg-red-50 text-red-950 font-semibold';
+                      }
+
+                      return (
+                        <div
+                          key={optIdx}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${boxClass}`}
+                        >
+                          <span className="flex items-start gap-2">
+                            <span className="font-bold shrink-0">
+                              ({getOptionLabel(optIdx, question)})
+                            </span>
+                            <span>
+                              <FormattedText text={opt} />
+                            </span>
                           </span>
-                          <span>{opt}</span>
-                        </span>
-                        {isAns && (
-                          <span className="text-xs font-bold text-emerald-700 shrink-0">
-                            সঠিক
-                          </span>
-                        )}
-                        {isPicked && !isAns && (
-                          <span className="text-xs font-bold text-red-700 shrink-0">
-                            আপনার উত্তর
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                          {isAns && (
+                            <span className="text-xs font-bold text-emerald-700 shrink-0">
+                              সঠিক
+                            </span>
+                          )}
+                          {isPicked && !isAns && (
+                            <span className="text-xs font-bold text-red-700 shrink-0">
+                              আপনার উত্তর
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {question.explanation && (
                   <div className="mt-3 rounded-xl bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-700">
                     <strong className="text-slate-900">ব্যাখ্যা: </strong>
-                    {question.explanation}
+                    <FormattedText text={question.explanation} />
                   </div>
                 )}
               </article>

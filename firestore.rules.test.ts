@@ -50,4 +50,21 @@ test('firestore.rules validates negativeMarking values (0, 0.25, 0.5) and permit
   assert.match(rulesContent, /affectedKeys\(\)\.hasOnly\(\['negativeMarking', 'updatedAt'\]\)/);
 });
 
+test('firestore.rules allows long formatted exam JSON strings without artificial truncation', () => {
+  assert.match(rulesContent, /data\.examTitle\.size\(\) <= 500/);
+  assert.match(rulesContent, /item\.question\.size\(\) <= 20000/);
+  assert.match(rulesContent, /item\.explanation\.size\(\) <= 20000/);
+  assert.match(rulesContent, /item\.options\[0\]\.size\(\) <= 5000/);
+});
+
+test('firestore.rules supports 4/5/6 options, SBA, and True/False question types', () => {
+  assert.match(rulesContent, /item\.options\.size\(\) >= 2 && item\.options\.size\(\) <= 6/);
+  assert.match(rulesContent, /item\.options\[4\]/);
+  assert.match(rulesContent, /item\.options\[5\]/);
+  assert.match(rulesContent, /item\.answer < item\.options\.size\(\)/);
+  assert.match(rulesContent, /'sba'/);
+  assert.match(rulesContent, /'true_false'/);
+  assert.match(rulesContent, /'true_false_multi'/);
+  assert.match(rulesContent, /'tfAnswers'/);
+});
 

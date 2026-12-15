@@ -202,31 +202,44 @@ export async function publishExamToFirestore(
   const payload: Record<string, unknown> = {
     id: safeId,
     subject: sanitizedSubject,
-    examTitle: exam.examTitle.trim().slice(0, 200),
+    examTitle: exam.examTitle.trim().slice(0, 500),
     isActive: Boolean(exam.isActive),
     sourceType: exam.sourceType,
     negativeMarking,
     questionCount: exam.questions.length,
-    questions: exam.questions.map((q, idx) => ({
-      id: idx + 1,
-      topic: (q.topic || 'সাধারণ টপিক').trim().slice(0, 200),
-      difficulty: (q.difficulty || 'মধ্যম').trim().slice(0, 40),
-      source: (q.source || 'HSC বোর্ড সিলেবাস').trim().slice(0, 200),
-      question: q.question.trim().slice(0, 2000),
-      options: q.options.map((opt) => opt.trim().slice(0, 500)),
-      answer: q.answer,
-      explanation: (q.explanation || '').trim().slice(0, 3000),
-    })),
+    questions: exam.questions.map((q, idx) => {
+      const sanitizedOptions = q.options.slice(0, 6).map((opt) => opt.trim().slice(0, 5000));
+      const safeAnswer = Math.max(0, Math.min(sanitizedOptions.length - 1, q.answer));
+      const serialized: Record<string, unknown> = {
+        id: idx + 1,
+        questionType: q.questionType || 'mcq',
+        topic: (q.topic || 'সাধারণ টপিক').trim().slice(0, 500),
+        difficulty: (q.difficulty || 'মধ্যম').trim().slice(0, 80),
+        source: (q.source || 'HSC বোর্ড সিলেবাস').trim().slice(0, 500),
+        question: q.question.trim().slice(0, 20000),
+        options: sanitizedOptions,
+        answer: safeAnswer,
+        explanation: (q.explanation || '').trim().slice(0, 20000),
+      };
+      if (
+        q.questionType === 'true_false_multi' &&
+        Array.isArray(q.tfAnswers) &&
+        q.tfAnswers.length === sanitizedOptions.length
+      ) {
+        serialized.tfAnswers = q.tfAnswers.map((v) => Boolean(v));
+      }
+      return serialized;
+    }),
     createdBy: user.uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
   if (exam.paper && exam.paper.trim()) {
-    payload.paper = exam.paper.trim().slice(0, 100);
+    payload.paper = exam.paper.trim().slice(0, 200);
   }
   if (exam.chapter && exam.chapter.trim()) {
-    payload.chapter = exam.chapter.trim().slice(0, 150);
+    payload.chapter = exam.chapter.trim().slice(0, 300);
   }
 
   try {

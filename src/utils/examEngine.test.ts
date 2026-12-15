@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createInitialLiveExamState,
   lockAnswerOption,
+  lockTrueFalseStem,
   tickLiveExam,
   submitLiveExam,
   buildExamReport,
@@ -12,6 +13,7 @@ import {
   formatDurationLabelBn,
   getOverallExamSeconds,
   QUESTION_BASE_SECONDS,
+  BANGLA_OPTION_LABELS,
 } from './examEngine';
 import type { ExamDocument } from '../types/exam';
 
@@ -288,4 +290,137 @@ test('buildExamReport applies 0.25 and 0.5 negative marking penalties accurately
   assert.equal(report05.score, 0);
   assert.equal(report05.percentage, 0);
 });
+
+test('parseAndValidateExamJson accepts underline HTML/Markdown, letter/Bangla answers, object options, and long formatted passages', () => {
+  const longPassage = '<u>Read the passage</u> carefully. ' + 'Word '.repeat(600);
+  const res = parseAndValidateExamJson(
+    JSON.stringify({
+      subject: 'English',
+      examTitle: 'Grammar & Comprehension with Underlined Clauses',
+      questions: [
+        {
+          id: 1,
+          question: `${longPassage}\nWhich part is __underlined__?`,
+          options: { A: '<u>Noun clause</u>', B: 'Adverb', C: 'Verb', D: 'Preposition' },
+          answer: 'A',
+          explanation: '<b>Explanation:</b> It functions as a <u>noun clause</u>.',
+        },
+        {
+          id: 2,
+          question: 'রাসায়নিক সংকেত H<sub>2</sub>O এর নাম কী?',
+          options: ['পানি', 'হাইড্রোজেন পারঅক্সাইড', 'অ্যামোনিয়া', 'মিথেন'],
+          answer: 'ক',
+        },
+      ],
+    })
+  );
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.data.questions.length, 2);
+    assert.equal(res.data.questions[0].answer, 0);
+    assert.equal(res.data.questions[0].options[0], '<u>Noun clause</u>');
+    assert.equal(res.data.questions[1].answer, 0);
+    assert.match(res.data.questions[0].question, /__underlined__/);
+  }
+});
+
+test('parseAndValidateExamJson and exam engine support 4/5/6 options, SBA, binary True/False, and multi-stem True/False', () => {
+  assert.deepEqual([...BANGLA_OPTION_LABELS], ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ']);
+
+  const parsed = parseAndValidateExamJson(
+    JSON.stringify({
+      subject: 'Medical Biology',
+      examTitle: 'SBA, 5/6 Options & True/False Mixed Test',
+      negativeMarking: 0.25,
+      questions: [
+        {
+          type: 'sba',
+          question: 'Which enzyme initiates starch digestion in the mouth?',
+          options: ['Pepsin', 'Trypsin', 'Ptyalin', 'Lipase', 'Maltase'],
+          answer: 'E',
+          explanation: 'Test 5-option SBA with answer E (index 4).',
+        },
+        {
+          question: 'Choose the 6th option (F) in a 6-option MCQ:',
+          options: { A: 'Opt 1', B: 'Opt 2', C: 'Opt 3', D: 'Opt 4', E: 'Opt 5', F: 'Opt 6' },
+          answer: 'চ',
+        },
+        {
+          type: 'true_false',
+          question: 'Hemoglobin contains ferrous iron (Fe²⁺).',
+          answer: true,
+        },
+        {
+          type: 'tf',
+          question: 'Regarding human heart chambers:',
+          options: [
+            'Right atrium receives deoxygenated blood',
+            'Left ventricle pumps to pulmonary trunk',
+            'Mitral valve guards left AV orifice',
+            'SA node is located in left atrium',
+            'Aortic valve is semilunar',
+          ],
+          answers: 'TFTTF',
+        },
+      ],
+    })
+  );
+
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+
+  assert.equal(parsed.data.questions.length, 4);
+  assert.equal(parsed.data.questions[0].questionType, 'sba');
+  assert.equal(parsed.data.questions[0].options.length, 5);
+  assert.equal(parsed.data.questions[0].answer, 4);
+
+  assert.equal(parsed.data.questions[1].options.length, 6);
+  assert.equal(parsed.data.questions[1].answer, 5);
+
+  assert.equal(parsed.data.questions[2].questionType, 'true_false');
+  assert.deepEqual(parsed.data.questions[2].options, ['সত্য (True)', 'মিথ্যা (False)']);
+  assert.equal(parsed.data.questions[2].answer, 0);
+
+  assert.equal(parsed.data.questions[3].questionType, 'true_false_multi');
+  assert.deepEqual(parsed.data.questions[3].tfAnswers, [true, false, true, true, false]);
+
+  const exam: ExamDocument = {
+    id: 'mixed-test',
+    subject: parsed.data.subject,
+    examTitle: parsed.data.examTitle,
+    isActive: true,
+    sourceType: 'json',
+    negativeMarking: 0.25,
+    questionCount: parsed.data.questions.length,
+    questions: parsed.data.questions,
+    createdBy: 'teacher',
+  };
+
+  let state = createInitialLiveExamState(exam.questions.length);
+  state = lockAnswerOption(state, 0, 4); // correct SBA option E
+  state = lockAnswerOption(state, 1, 5); // correct 6th option F
+  state = lockAnswerOption(state, 2, 1); // wrong binary True/False (chose False)
+
+  // Lock all 5 stems of Q3 matching [true, false, true, true, false]
+  state = lockTrueFalseStem(state, 3, 0, true, 5);
+  state = lockTrueFalseStem(state, 3, 1, false, 5);
+  state = lockTrueFalseStem(state, 3, 2, true, 5);
+  state = lockTrueFalseStem(state, 3, 3, true, 5);
+  assert.equal(state.attempts[3].selectedOption, null); // not locked until 5th stem is chosen
+  state = lockTrueFalseStem(state, 3, 4, false, 5);
+  assert.equal(state.attempts[3].selectedOption, 0); // now locked!
+
+  // Attempt to mutate stem 0 after lock -> ignored
+  state = lockTrueFalseStem(state, 3, 0, false, 5);
+  assert.equal(state.attempts[3].tfSelections?.[0], true);
+
+  state = submitLiveExam(state, false);
+  const report = buildExamReport(exam, { studentName: 'সাদিয়া', studentRoll: 'MED-12' }, state);
+  assert.equal(report.correct, 3);
+  assert.equal(report.wrong, 1);
+  assert.equal(report.unanswered, 0);
+  assert.equal(report.score, 2.75);
+});
+
+
 

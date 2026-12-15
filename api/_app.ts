@@ -466,11 +466,21 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // 5. 1-Click AI Exam Generator (30 Balanced Bangla HSC & Admission MCQs grounded strictly in Subject PDF Store)
+  // 5. 1-Click AI Exam Generator (30 Balanced Bangla HSC & Admission Questions grounded strictly in Subject PDF Store)
   api.post('/teacher/generate-exam', requireTeacherAuth, async (req: Request, res: Response) => {
     const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
     const paper = typeof req.body?.paper === 'string' ? req.body.paper.trim().slice(0, 100) : '';
     const chapter = typeof req.body?.chapter === 'string' ? req.body.chapter.trim().slice(0, 150) : '';
+    const rawQType = typeof req.body?.questionType === 'string' ? req.body.questionType.trim().toLowerCase() : 'mcq';
+    const questionMode: 'mcq' | 'sba' | 'true_false' | 'true_false_multi' | 'mixed' =
+      rawQType === 'sba' ||
+      rawQType === 'true_false' ||
+      rawQType === 'true_false_multi' ||
+      rawQType === 'mixed'
+        ? rawQType
+        : 'mcq';
+    const rawOptCount = Number(req.body?.optionCount);
+    const optionCount: 4 | 5 | 6 = rawOptCount === 5 ? 5 : rawOptCount === 6 ? 6 : 4;
 
     if (!isValidSubjectParam(subject)) {
       res.status(400).json({ error: 'সঠিক বিষয়ের নাম নির্বাচন করুন।' });
@@ -505,20 +515,39 @@ export function createApiApp(): express.Express {
         ? `${subjectBn} ${paper} — ${chapter}`
         : `${subjectBn} — ${chapter}`;
 
-      const systemInstruction = `তুমি বাংলাদেশের অভিজ্ঞ HSC বোর্ড এবং বিশ্ববিদ্যালয় ভর্তি পরীক্ষার (BUET, DU, Medical) প্রশ্নপ্রণেতা।
-তোমাকে অবশ্যই সংযুক্ত File Search Store-এর পাঠ্যবই/গাইড PDF থেকে তথ্য নিয়ে নির্ভুল বাংলায় ঠিক ৩০টি মানসম্মত MCQ তৈরি করতে হবে।
+      const formatRuleText =
+        questionMode === 'sba'
+          ? `৩. প্রতিটি প্রশ্ন অবশ্যই **SBA (Single Best Answer)** ধরনের হবে ("questionType": "sba")। প্রতিটি প্রশ্নের options অ্যারেতে ঠিক ${optionCount}টি স্পষ্ট অপশন থাকবে এবং সবচেয়ে সঠিক একটি উত্তরের ০-ভিত্তিক ইনডেক্স (0 থেকে ${optionCount - 1}) answer ফিল্ডে থাকবে।`
+          : questionMode === 'true_false'
+          ? `৩. প্রতিটি প্রশ্ন অবশ্যই **True / False (সত্য/মিথ্যা)** ধরনের হবে ("questionType": "true_false")। প্রতিটি প্রশ্নের options অ্যারে হবে ["সত্য (True)", "মিথ্যা (False)"] এবং সঠিক উত্তর সত্য হলে answer: 0, মিথ্যা হলে answer: 1 হবে।`
+          : questionMode === 'true_false_multi'
+          ? `৩. প্রতিটি প্রশ্ন অবশ্যই **মাল্টি-স্টেম True/False** ধরনের হবে ("questionType": "true_false_multi")। প্রতিটি প্রশ্নের options অ্যারেতে ঠিক ${optionCount}টি আলাদা বিবৃতি/স্টেম থাকবে এবং tfAnswers অ্যারেতে প্রতিটি স্টেমের জন্য true (সত্য) অথবা false (মিথ্যা) বুলিয়ান মান থাকবে (options ও tfAnswers এর দৈর্ঘ্য সমান ${optionCount} হবে, এবং answer: 0 দেবে)।`
+          : questionMode === 'mixed'
+          ? `৩. প্রশ্নগুলোতে বৈচিত্র্য রাখবে: কিছু সাধারণ MCQ ("questionType": "mcq", ${optionCount}টি অপশন), কিছু SBA ("questionType": "sba", ${optionCount}টি অপশন), কিছু একক True/False ("questionType": "true_false", options: ["সত্য (True)", "মিথ্যা (False)"], answer: 0 বা 1), এবং কিছু মাল্টি-স্টেম True/False ("questionType": "true_false_multi", ${optionCount}টি স্টেম ও সমান দৈর্ঘ্যের tfAnswers বুলিয়ান অ্যারে)।`
+          : `৩. প্রতিটি প্রশ্নের options অ্যারেতে ঠিক ${optionCount}টি স্পষ্ট বাংলা অপশন থাকবে ("questionType": "mcq") এবং সঠিক উত্তরের ০-ভিত্তিক ইনডেক্স (0 থেকে ${optionCount - 1}) answer ফিল্ডে থাকবে।`;
+
+      const systemInstruction = `তুমি বাংলাদেশের অভিজ্ঞ HSC বোর্ড এবং বিশ্ববিদ্যালয়/মেডিকেল ভর্তি পরীক্ষার (BUET, DU, Medical) প্রশ্নপ্রণেতা।
+তোমাকে অবশ্যই সংযুক্ত File Search Store-এর পাঠ্যবই/গাইড PDF থেকে তথ্য নিয়ে নির্ভুল বাংলায় ঠিক ৩০টি মানসম্মত প্রশ্ন তৈরি করতে হবে।
 কঠোর নিয়মাবলি:
 ১. অবশ্যই ঠিক ৩০টি প্রশ্ন (id: 1 থেকে 30) তৈরি করবে।
 ২. কাঠিন্য বণ্টন অবশ্যই হুবহু এই অনুপাতে হবে:
    - ১০টি "সহজ" (জ্ঞানমূলক ও সরাসরি পাঠ্যবইভিত্তিক)
    - ১২টি "মধ্যম" (অনুধাবন ও প্রয়োগমূলক, HSC বোর্ড মান)
    - ৮টি "কঠিন" (উচ্চতর দক্ষতা, গাণিতিক বিশ্লেষণ ও BUET/DU/Medical ভর্তি মান)
-৩. প্রতিটি প্রশ্নের ৪টি স্পষ্ট বাংলা অপশন (options অ্যারেতে ঠিক ৪টি স্ট্রিং) থাকবে এবং সঠিক উত্তরের ০-ভিত্তিক ইনডেক্স (0, 1, 2 বা 3) answer ফিল্ডে থাকবে।
-৪. প্রতিটি প্রশ্নে নির্দিষ্ট topic (উপ-টপিক), source (পাঠ্যবইয়ের রেফারেন্স বা বোর্ড/ভর্তি মান), এবং স্পষ্ট ও সংক্ষিপ্ত বাংলা explanation (ব্যাখ্যা) থাকবে।
+${formatRuleText}
+৪. প্রতিটি প্রশ্নে নির্দিষ্ট topic (উপ-টপিক), source (পাঠ্যবইয়ের রেফারেন্স বা বোর্ড/ভর্তি মান), এবং স্পষ্ট ও সংক্ষিপ্ত বাংলা explanation (ব্যাখ্যা) থাকবে। প্রয়োজনে প্রশ্নে <u>...</u>, <b>...</b>, <sup>, <sub> ফরম্যাটিং ব্যবহার করা যাবে।
 ৫. কোনো তথ্য PDF-এর বাইরে থেকে বানিয়ে লিখবে না; সংযুক্ত PDF-এর অধ্যায় "${chapter}" (${paper || subjectBn}) থেকে কঠোরভাবে প্রশ্ন তৈরি করবে।
 ৬. শুধুমাত্র বৈধ JSON আউটপুট দেবে।`;
 
-      const userPrompt = `সংযুক্ত File Search Store-এর ${subjectBn} (${paper || 'সংশ্লিষ্ট পত্র'}) পাঠ্যবই/গাইড PDF থেকে "${chapter}" অধ্যায়ের ওপর ঠিক ৩০টি বাংলা HSC ও ভর্তি-মানের MCQ (১০টি সহজ, ১২টি মধ্যম, ৮টি কঠিন) তৈরি করো।
+      const sampleOptions = Array.from({ length: questionMode === 'true_false' ? 2 : optionCount }, (_, i) =>
+        questionMode === 'true_false'
+          ? i === 0
+            ? 'সত্য (True)'
+            : 'মিথ্যা (False)'
+          : `অপশন ${i + 1}`
+      );
+
+      const userPrompt = `সংযুক্ত File Search Store-এর ${subjectBn} (${paper || 'সংশ্লিষ্ট পত্র'}) পাঠ্যবই/গাইড PDF থেকে "${chapter}" অধ্যায়ের ওপর ঠিক ৩০টি বাংলা প্রশ্ন (১০টি সহজ, ১২টি মধ্যম, ৮টি কঠিন) তৈরি করো।
 JSON কাঠামো:
 {
   "subject": "${subject}",
@@ -526,12 +555,13 @@ JSON কাঠামো:
   "questions": [
     {
       "id": 1,
+      "questionType": "${questionMode === 'mixed' ? 'mcq' : questionMode}",
       "topic": "উপ-টপিকের নাম",
       "difficulty": "সহজ",
       "source": "পাঠ্যবই / অধ্যায় রেফারেন্স",
       "question": "প্রশ্নবাক্য...",
-      "options": ["অপশন ক", "অপশন খ", "অপশন গ", "অপশন ঘ"],
-      "answer": 0,
+      "options": ${JSON.stringify(sampleOptions)},
+      "answer": 0,${questionMode === 'true_false_multi' || questionMode === 'mixed' ? `\n      "tfAnswers": ${JSON.stringify(sampleOptions.map((_, i) => i % 2 === 0))},` : ''}
       "explanation": "সঠিক উত্তরের স্পষ্ট বাংলা ব্যাখ্যা..."
     }
   ]
@@ -548,6 +578,7 @@ JSON কাঠামো:
               type: Type.OBJECT,
               properties: {
                 id: { type: Type.INTEGER },
+                questionType: { type: Type.STRING },
                 topic: { type: Type.STRING },
                 difficulty: { type: Type.STRING },
                 source: { type: Type.STRING },
@@ -557,6 +588,10 @@ JSON কাঠামো:
                   items: { type: Type.STRING },
                 },
                 answer: { type: Type.INTEGER },
+                tfAnswers: {
+                  type: Type.ARRAY,
+                  items: { type: Type.BOOLEAN },
+                },
                 explanation: { type: Type.STRING },
               },
               required: ['id', 'topic', 'difficulty', 'source', 'question', 'options', 'answer', 'explanation'],
@@ -612,30 +647,73 @@ JSON কাঠামো:
         examTitle?: string;
         questions?: Array<{
           id?: number;
+          questionType?: string;
           topic?: string;
           difficulty?: string;
           source?: string;
           question?: string;
           options?: string[];
-          answer?: number;
+          answer?: number | boolean | string;
+          tfAnswers?: boolean[];
           explanation?: string;
         }>;
       };
 
       const rawQuestions = Array.isArray(parsed?.questions) ? parsed.questions : [];
       if (rawQuestions.length === 0) {
-        throw new Error('PDF থেকে কোনো MCQ তৈরি করা যায়নি। অধ্যায়ের নাম সঠিকভাবে লিখে আবার চেষ্টা করুন।');
+        throw new Error('PDF থেকে কোনো প্রশ্ন তৈরি করা যায়নি। অধ্যায়ের নাম সঠিকভাবে লিখে আবার চেষ্টা করুন।');
       }
 
       const normalizedQuestions = rawQuestions.slice(0, 30).map((q, idx) => {
-        const opts = Array.isArray(q.options) ? q.options.slice(0, 4).map((o) => String(o || '').trim()) : [];
-        while (opts.length < 4) {
-          opts.push(`অপশন ${opts.length + 1}`);
+        const rawQT = String(q.questionType || '').trim().toLowerCase();
+        let resolvedType: 'mcq' | 'sba' | 'true_false' | 'true_false_multi' =
+          rawQT === 'sba'
+            ? 'sba'
+            : rawQT === 'true_false'
+            ? 'true_false'
+            : rawQT === 'true_false_multi'
+            ? 'true_false_multi'
+            : questionMode === 'mixed'
+            ? 'mcq'
+            : questionMode;
+
+        const targetLen = resolvedType === 'true_false' ? 2 : optionCount;
+        let opts = Array.isArray(q.options)
+          ? q.options.slice(0, 6).map((o) => String(o || '').trim()).filter(Boolean)
+          : [];
+
+        if (resolvedType === 'true_false') {
+          if (opts.length !== 2) {
+            opts = ['সত্য (True)', 'মিথ্যা (False)'];
+          }
+        } else {
+          if (opts.length < 2) {
+            while (opts.length < targetLen) {
+              opts.push(`অপশন ${opts.length + 1}`);
+            }
+          } else if (opts.length > 6) {
+            opts = opts.slice(0, 6);
+          }
         }
-        const ans =
-          Number.isInteger(Number(q.answer)) && Number(q.answer) >= 0 && Number(q.answer) <= 3
-            ? Number(q.answer)
-            : 0;
+
+        let ans = 0;
+        if (typeof q.answer === 'boolean' && opts.length === 2) {
+          ans = q.answer ? 0 : 1;
+        } else {
+          const numAns = Number(q.answer);
+          ans = Number.isInteger(numAns) && numAns >= 0 && numAns < opts.length ? numAns : 0;
+        }
+
+        let tfAnswers: boolean[] | undefined;
+        if (resolvedType === 'true_false_multi') {
+          if (Array.isArray(q.tfAnswers) && q.tfAnswers.length === opts.length) {
+            tfAnswers = q.tfAnswers.map((v) => Boolean(v));
+          } else {
+            // Fallback gracefully to single-choice MCQ if AI omitted valid tfAnswers array
+            resolvedType = 'mcq';
+          }
+        }
+
         const rawDiff = String(q.difficulty || '').trim();
         const difficulty =
           rawDiff === 'সহজ' || rawDiff === 'মধ্যম' || rawDiff === 'কঠিন'
@@ -646,23 +724,28 @@ JSON কাঠামো:
             ? 'মধ্যম'
             : 'কঠিন';
 
-        return {
+        const out: Record<string, unknown> = {
           id: idx + 1,
-          topic: String(q.topic || chapter).trim().slice(0, 200),
+          questionType: resolvedType,
+          topic: String(q.topic || chapter).trim().slice(0, 500),
           difficulty,
-          source: String(q.source || `${subjectBn} পাঠ্যবই PDF`).trim().slice(0, 200),
-          question: String(q.question || '').trim().slice(0, 2000),
-          options: [opts[0], opts[1], opts[2], opts[3]] as [string, string, string, string],
+          source: String(q.source || `${subjectBn} পাঠ্যবই PDF`).trim().slice(0, 500),
+          question: String(q.question || '').trim().slice(0, 20000),
+          options: opts,
           answer: ans,
-          explanation: String(q.explanation || 'পাঠ্যবইয়ের অধ্যায় অনুযায়ী ব্যাখ্যা।').trim().slice(0, 3000),
+          explanation: String(q.explanation || 'পাঠ্যবইয়ের অধ্যায় অনুযায়ী ব্যাখ্যা।').trim().slice(0, 20000),
         };
+        if (tfAnswers) {
+          out.tfAnswers = tfAnswers;
+        }
+        return out;
       });
 
       res.json({
         ok: true,
         exam: {
           subject,
-          examTitle: parsed.examTitle?.trim().slice(0, 200) || examTitle,
+          examTitle: parsed.examTitle?.trim().slice(0, 500) || examTitle,
           paper,
           chapter,
           questions: normalizedQuestions,

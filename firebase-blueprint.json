@@ -21,17 +21,17 @@
         "examTitle": {
           "type": "string",
           "minLength": 2,
-          "maxLength": 200,
+          "maxLength": 500,
           "description": "Full Bangla or bilingual title of the chapter exam."
         },
         "paper": {
           "type": "string",
-          "maxLength": 100,
+          "maxLength": 200,
           "description": "Optional paper designation (e.g., ১ম পত্র, ২য় পত্র)."
         },
         "chapter": {
           "type": "string",
-          "maxLength": 150,
+          "maxLength": 300,
           "description": "Optional chapter name."
         },
         "isActive": {
@@ -54,7 +54,7 @@
         },
         "questions": {
           "type": "array",
-          "description": "List of MCQ items (100, 200, or any count fitting within Firestore's 1 MiB document size)."
+          "description": "List of MCQ, SBA, or True/False items (2 to 6 options, optional questionType and tfAnswers, fitting within Firestore's 1 MiB document size)."
         },
         "createdBy": {
           "type": "string",

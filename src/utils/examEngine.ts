@@ -5,6 +5,7 @@ import {
   MCQQuestion,
   NegativeMarkPenalty,
   QuestionAttemptState,
+  QuestionType,
   StudentInfo,
   SubjectCode,
   SubmissionWebhookPayload,
@@ -55,7 +56,27 @@ export function formatDurationLabelBn(totalSeconds: number): string {
   return `${toBanglaDigits(mins)} মি. ${toBanglaDigits(secs)} সে.`;
 }
 
-export const BANGLA_OPTION_LABELS = ['ক', 'খ', 'গ', 'ঘ'] as const;
+export const BANGLA_OPTION_LABELS = ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'] as const;
+export const ENGLISH_OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
+
+export function getOptionLabel(
+  optIdx: number,
+  question?: Pick<MCQQuestion, 'questionType' | 'options'>
+): string {
+  if (question?.questionType === 'true_false' && question.options.length === 2) {
+    const raw = (question.options[optIdx] || '').trim().toLowerCase();
+    if (/^(সত্য|true|t\b)/i.test(raw)) return 'T';
+    if (/^(মিথ্যা|false|f\b)/i.test(raw)) return 'F';
+  }
+  return BANGLA_OPTION_LABELS[optIdx] ?? ENGLISH_OPTION_LABELS[optIdx] ?? String(optIdx + 1);
+}
+
+export function getQuestionTypeBadgeLabel(questionType?: QuestionType): string | null {
+  if (questionType === 'sba') return 'SBA';
+  if (questionType === 'true_false') return 'True / False';
+  if (questionType === 'true_false_multi') return 'True / False (মাল্টি-স্টেম)';
+  return null;
+}
 
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 
@@ -103,7 +124,7 @@ export function lockAnswerOption(
 ): LiveExamState {
   if (state.submitted) return state;
   if (questionIndex < 0 || questionIndex >= state.attempts.length) return state;
-  if (optionIndex < 0 || optionIndex > 3) return state;
+  if (optionIndex < 0 || optionIndex > 5) return state;
 
   const current = state.attempts[questionIndex];
   if (current.selectedOption !== null || current.expired) {
@@ -128,6 +149,81 @@ export function lockAnswerOption(
     totalBankEarnedSec: state.totalBankEarnedSec + savedSec,
     attempts: nextAttempts,
   };
+}
+
+/**
+ * One-time per-stem T/F lock for multi-stem True/False questions.
+ * Once every stem (2 to 6) has a T/F lock, the whole question locks and unused seconds move into Bonus Bank.
+ */
+export function lockTrueFalseStem(
+  state: LiveExamState,
+  questionIndex: number,
+  stemIndex: number,
+  value: boolean,
+  totalStems: number
+): LiveExamState {
+  if (state.submitted) return state;
+  if (questionIndex < 0 || questionIndex >= state.attempts.length) return state;
+  if (totalStems < 2 || totalStems > 6 || stemIndex < 0 || stemIndex >= totalStems) return state;
+
+  const current = state.attempts[questionIndex];
+  if (current.selectedOption !== null || current.expired) {
+    return state;
+  }
+
+  const prevSelections = Array.from({ length: totalStems }, (_, i) => current.tfSelections?.[i] ?? null);
+  if (prevSelections[stemIndex] !== null) {
+    return state;
+  }
+
+  const nextSelections = prevSelections.map((v, i) => (i === stemIndex ? value : v));
+  const allLocked = nextSelections.every((v) => v !== null);
+  const savedSec = allLocked ? Math.max(0, current.remainingSec) : 0;
+
+  const nextAttempts = state.attempts.map((item, idx) =>
+    idx === questionIndex
+      ? {
+          ...item,
+          tfSelections: nextSelections,
+          selectedOption: allLocked ? 0 : null,
+          remainingSec: allLocked ? 0 : item.remainingSec,
+          bankSavedSec: allLocked ? savedSec : item.bankSavedSec,
+        }
+      : item
+  );
+
+  return {
+    ...state,
+    bonusBankSec: state.bonusBankSec + savedSec,
+    totalBankEarnedSec: state.totalBankEarnedSec + savedSec,
+    attempts: nextAttempts,
+  };
+}
+
+export function isQuestionAnswered(
+  question: MCQQuestion,
+  attempt?: QuestionAttemptState
+): boolean {
+  if (!attempt) return false;
+  if (question.questionType === 'true_false_multi') {
+    return (
+      attempt.selectedOption !== null ||
+      Boolean(attempt.tfSelections?.some((v) => v !== null && v !== undefined))
+    );
+  }
+  return attempt.selectedOption !== null && attempt.selectedOption !== undefined;
+}
+
+export function isQuestionCorrect(
+  question: MCQQuestion,
+  attempt?: QuestionAttemptState
+): boolean {
+  if (!attempt) return false;
+  if (question.questionType === 'true_false_multi' && Array.isArray(question.tfAnswers)) {
+    if (question.tfAnswers.length !== question.options.length) return false;
+    return question.tfAnswers.every((ans, i) => attempt.tfSelections?.[i] === ans);
+  }
+  return attempt.selectedOption === question.answer;
 }
 
 /**
@@ -334,14 +430,14 @@ export function buildExamReport(
     const dBucket = diffMap.get(diffName)!;
     dBucket.total += 1;
 
-    if (attempt.selectedOption === null) {
+    if (!isQuestionAnswered(q, attempt)) {
       unanswered += 1;
       tBucket.unanswered += 1;
       dBucket.unanswered += 1;
     } else {
       answeredCount += 1;
       answeredTimeSum += attempt.timeSpentSec;
-      if (attempt.selectedOption === q.answer) {
+      if (isQuestionCorrect(q, attempt)) {
         correct += 1;
         tBucket.correct += 1;
         dBucket.correct += 1;
@@ -509,6 +605,227 @@ export interface ParsedExamPayload {
   questions: MCQQuestion[];
 }
 
+function normalizeQuestionType(rawType: unknown): QuestionType | undefined {
+  if (typeof rawType !== 'string') return undefined;
+  const norm = rawType.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!norm) return undefined;
+  if (norm === 'sba' || norm === 'single_best_answer' || norm === 'single_best') {
+    return 'sba';
+  }
+  if (
+    norm === 'true_false_multi' ||
+    norm === 'multi_tf' ||
+    norm === 'tf_multi' ||
+    norm === 'multiple_true_false' ||
+    norm === 'true/false_multi' ||
+    norm === 'true_false_stems'
+  ) {
+    return 'true_false_multi';
+  }
+  if (
+    norm === 'tf' ||
+    norm === 't/f' ||
+    norm === 'true_false' ||
+    norm === 'true/false' ||
+    norm === 'truefalse' ||
+    norm === 'সত্য/মিথ্যা' ||
+    norm === 'সত্য_মিথ্যা'
+  ) {
+    return 'true_false';
+  }
+  if (norm === 'mcq' || norm === 'multiple_choice') {
+    return 'mcq';
+  }
+  return undefined;
+}
+
+function parseBooleanToken(val: unknown): boolean | null {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') {
+    if (val === 1) return true;
+    if (val === 0) return false;
+    return null;
+  }
+  if (typeof val === 'string') {
+    const t = val.trim().toLowerCase();
+    if (/^(t|true|yes|সত্য|স|ঠিক|1)$/.test(t)) return true;
+    if (/^(f|false|no|মিথ্যা|মি|ভুল|0)$/.test(t)) return false;
+  }
+  return null;
+}
+
+function extractContiguousKeys(
+  rec: Record<string, unknown>,
+  keys: string[]
+): string[] | null {
+  let count = 0;
+  for (let i = 0; i < keys.length; i++) {
+    if (rec[keys[i]] !== undefined) {
+      count++;
+    } else {
+      break;
+    }
+  }
+  if (count >= 2 && count <= 6) {
+    return keys.slice(0, count).map((k) => String(rec[k] ?? '').trim());
+  }
+  return null;
+}
+
+function normalizeOptionsAndInlineTf(q: Record<string, unknown>): {
+  options: string[] | null;
+  inlineTfAnswers?: boolean[];
+} {
+  const rawOpts = q.options ?? q.choices ?? q.opts ?? q.stems ?? q.statements;
+  if (Array.isArray(rawOpts)) {
+    const texts: string[] = [];
+    const inlineTf: Array<boolean | null> = [];
+    for (const item of rawOpts) {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const rec = item as Record<string, unknown>;
+        const text = String(
+          rec.text ?? rec.label ?? rec.statement ?? rec.option ?? rec.title ?? ''
+        ).trim();
+        texts.push(text);
+        const tfTok = parseBooleanToken(
+          rec.answer ?? rec.tf ?? rec.isTrue ?? rec.correct ?? rec.ans
+        );
+        inlineTf.push(tfTok);
+      } else {
+        texts.push(String(item ?? '').trim());
+        inlineTf.push(null);
+      }
+    }
+    const allHaveTf =
+      texts.length >= 2 && inlineTf.every((v) => v !== null);
+    return {
+      options: texts,
+      inlineTfAnswers: allHaveTf ? (inlineTf as boolean[]) : undefined,
+    };
+  }
+
+  if (rawOpts && typeof rawOpts === 'object') {
+    const rec = rawOpts as Record<string, unknown>;
+    const keySets: string[][] = [
+      ['A', 'B', 'C', 'D', 'E', 'F'],
+      ['a', 'b', 'c', 'd', 'e', 'f'],
+      ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'],
+      ['0', '1', '2', '3', '4', '5'],
+      ['1', '2', '3', '4', '5', '6'],
+      ['T', 'F'],
+    ];
+    for (const keys of keySets) {
+      const extracted = extractContiguousKeys(rec, keys);
+      if (extracted) {
+        return { options: extracted };
+      }
+    }
+  }
+
+  const propSets: string[][] = [
+    ['optionA', 'optionB', 'optionC', 'optionD', 'optionE', 'optionF'],
+    ['option1', 'option2', 'option3', 'option4', 'option5', 'option6'],
+    ['a', 'b', 'c', 'd', 'e', 'f'],
+    ['stem1', 'stem2', 'stem3', 'stem4', 'stem5', 'stem6'],
+  ];
+  for (const keys of propSets) {
+    const extracted = extractContiguousKeys(q, keys);
+    if (extracted) {
+      return { options: extracted };
+    }
+  }
+  return { options: null };
+}
+
+function normalizeMultiTfAnswers(
+  rawTf: unknown,
+  optsLength: number
+): boolean[] | null {
+  if (Array.isArray(rawTf) && rawTf.length === optsLength) {
+    const parsed = rawTf.map((item) => parseBooleanToken(item));
+    if (parsed.every((v) => v !== null)) {
+      return parsed as boolean[];
+    }
+  }
+  if (typeof rawTf === 'string') {
+    const trimmed = rawTf.trim();
+    if (!trimmed) return null;
+    const compact = trimmed.replace(/[\s,|/;-]+/g, '');
+    if (compact.length === optsLength && /^[tfTF]+$/.test(compact)) {
+      return compact.split('').map((ch) => ch.toLowerCase() === 't');
+    }
+    const tokens = trimmed.split(/[\s,|/;]+/).filter(Boolean);
+    if (tokens.length === optsLength) {
+      const parsed = tokens.map((tok) => parseBooleanToken(tok));
+      if (parsed.every((v) => v !== null)) {
+        return parsed as boolean[];
+      }
+    }
+  }
+  if (rawTf && typeof rawTf === 'object' && !Array.isArray(rawTf)) {
+    const rec = rawTf as Record<string, unknown>;
+    const keySets: string[][] = [
+      ['A', 'B', 'C', 'D', 'E', 'F'],
+      ['a', 'b', 'c', 'd', 'e', 'f'],
+      ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'],
+      ['0', '1', '2', '3', '4', '5'],
+      ['1', '2', '3', '4', '5', '6'],
+    ];
+    for (const keys of keySets) {
+      const slice = keys.slice(0, optsLength);
+      if (slice.every((k) => rec[k] !== undefined)) {
+        const parsed = slice.map((k) => parseBooleanToken(rec[k]));
+        if (parsed.every((v) => v !== null)) {
+          return parsed as boolean[];
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeAnswerIndex(rawAnswer: unknown, opts: string[]): number | null {
+  const maxIdx = opts.length - 1;
+  if (typeof rawAnswer === 'boolean' && opts.length === 2) {
+    const trueOptIdx = opts.findIndex((o) => /^(সত্য|true|t\b)/i.test(o.trim()));
+    const falseOptIdx = opts.findIndex((o) => /^(মিথ্যা|false|f\b)/i.test(o.trim()));
+    if (rawAnswer) return trueOptIdx !== -1 ? trueOptIdx : 0;
+    return falseOptIdx !== -1 ? falseOptIdx : 1;
+  }
+  if (
+    typeof rawAnswer === 'number' &&
+    Number.isInteger(rawAnswer) &&
+    rawAnswer >= 0 &&
+    rawAnswer <= maxIdx
+  ) {
+    return rawAnswer;
+  }
+  if (typeof rawAnswer === 'string') {
+    const trimmed = rawAnswer.trim();
+    if (/^[0-5]$/.test(trimmed)) {
+      const num = Number(trimmed);
+      if (num >= 0 && num <= maxIdx) return num;
+    }
+    const lower = trimmed.toLowerCase();
+    const letterIdx = ['a', 'b', 'c', 'd', 'e', 'f'].indexOf(lower);
+    if (letterIdx !== -1 && letterIdx <= maxIdx) return letterIdx;
+    const bnIdx = ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'].indexOf(trimmed);
+    if (bnIdx !== -1 && bnIdx <= maxIdx) return bnIdx;
+    const textMatchIdx = opts.findIndex((o) => o === trimmed || o.toLowerCase() === lower);
+    if (textMatchIdx !== -1) return textMatchIdx;
+    if (opts.length === 2) {
+      const boolTok = parseBooleanToken(trimmed);
+      if (boolTok !== null) {
+        const trueOptIdx = opts.findIndex((o) => /^(সত্য|true|t\b)/i.test(o.trim()));
+        const falseOptIdx = opts.findIndex((o) => /^(মিথ্যা|false|f\b)/i.test(o.trim()));
+        if (boolTok) return trueOptIdx !== -1 ? trueOptIdx : 0;
+        return falseOptIdx !== -1 ? falseOptIdx : 1;
+      }
+    }
+  }
+  return null;
+}
+
 export function parseAndValidateExamJson(
   rawText: string
 ): { ok: true; data: ParsedExamPayload } | { ok: false; error: string } {
@@ -524,7 +841,8 @@ export function parseAndValidateExamJson(
   }
 
   const obj = parsed as Record<string, unknown>;
-  const subject = normalizeSubjectCode(String(obj.subject ?? ''));
+  const rawSubject = obj.subject ?? obj.Subject ?? obj.subjectName ?? '';
+  const subject = normalizeSubjectCode(String(rawSubject));
   if (!subject) {
     return {
       ok: false,
@@ -532,9 +850,10 @@ export function parseAndValidateExamJson(
     };
   }
 
-  const examTitle = typeof obj.examTitle === 'string' ? obj.examTitle.trim() : '';
-  if (examTitle.length < 2 || examTitle.length > 200) {
-    return { ok: false, error: 'examTitle অবশ্যই ২ থেকে ২০০ অক্ষরের মধ্যে হতে হবে।' };
+  const rawTitle = obj.examTitle ?? obj.title ?? obj.examName ?? '';
+  const examTitle = typeof rawTitle === 'string' ? rawTitle.trim().slice(0, 500) : '';
+  if (examTitle.length < 2) {
+    return { ok: false, error: 'examTitle অবশ্যই কমপক্ষে ২ অক্ষরের হতে হবে।' };
   }
 
   let parsedNegativeMarking: NegativeMarkPenalty | undefined;
@@ -554,60 +873,127 @@ export function parseAndValidateExamJson(
     return { ok: false, error: 'questions অ্যারেতে কমপক্ষে ১টি প্রশ্ন থাকতে হবে।' };
   }
 
+  const defaultExamQType = normalizeQuestionType(obj.questionType ?? obj.type);
   const validatedQuestions: MCQQuestion[] = [];
+
   for (let i = 0; i < obj.questions.length; i++) {
     const q = obj.questions[i] as Record<string, unknown>;
     if (!q || typeof q !== 'object') {
       return { ok: false, error: `প্রশ্ন #${toBanglaDigits(i + 1)} সঠিক অবজেক্ট নয়।` };
     }
 
-    const questionText = typeof q.question === 'string' ? q.question.trim() : '';
-    if (!questionText || questionText.length > 2000) {
+    const rawQText = q.question ?? q.questionText ?? q.prompt ?? q.title;
+    const questionText = typeof rawQText === 'string' ? rawQText.trim() : '';
+    if (!questionText || questionText.length > 20000) {
       return {
         ok: false,
         error: `প্রশ্ন #${toBanglaDigits(i + 1)}-এর প্রশ্নবাক্য ফাঁকা বা অতিরিক্ত দীর্ঘ।`,
       };
     }
 
-    if (!Array.isArray(q.options) || q.options.length !== 4) {
+    const explicitType =
+      normalizeQuestionType(q.questionType ?? q.type ?? q.format) ?? defaultExamQType;
+    const rawAnswer = q.answer ?? q.correctAnswer ?? q.correctOption ?? q.correct ?? q.ans;
+    let { options: opts, inlineTfAnswers } = normalizeOptionsAndInlineTf(q);
+
+    // Synthesize binary True/False options automatically if teacher omitted options for a True/False question
+    if ((!opts || opts.length === 0) && (explicitType === 'true_false' || typeof rawAnswer === 'boolean' || (typeof rawAnswer === 'string' && /^(t|f|true|false|সত্য|মিথ্যা)$/i.test(rawAnswer.trim())))) {
+      opts = ['সত্য (True)', 'মিথ্যা (False)'];
+    }
+
+    if (!opts || opts.length < 2 || opts.length > 6) {
       return {
         ok: false,
-        error: `প্রশ্ন #${toBanglaDigits(i + 1)}-এ অবশ্যই ঠিক ৪টি অপশন (options) থাকতে হবে।`,
+        error: `প্রশ্ন #${toBanglaDigits(i + 1)}-এ ২ থেকে ৬টি অপশন থাকতে হবে (যেমন: True/False-এ ২টি বা MCQ/SBA-তে ৪, ৫ বা ৬টি)।`,
       };
     }
 
-    const opts = q.options.map((o) => String(o ?? '').trim());
-    if (opts.some((o) => !o || o.length > 500)) {
+    if (opts.some((o) => !o || o.length > 5000)) {
       return {
         ok: false,
-        error: `প্রশ্ন #${toBanglaDigits(i + 1)}-এর প্রতিটি অপশন ফাঁকা থাকা যাবে না (সর্বোচ্চ ৫০০ অক্ষর)।`,
+        error: `প্রশ্ন #${toBanglaDigits(i + 1)}-এর প্রতিটি অপশন ফাঁকা থাকা যাবে না (সর্বোচ্চ ৫০০০ অক্ষর)।`,
       };
     }
 
-    const answerIdx = Number(q.answer);
-    if (!Number.isInteger(answerIdx) || answerIdx < 0 || answerIdx > 3) {
+    const candidateTfRaw =
+      q.tfAnswers ?? q.answers ?? inlineTfAnswers ?? rawAnswer;
+    const hasExplicitMultiTf =
+      explicitType === 'true_false_multi' ||
+      (explicitType === 'true_false' && opts.length > 2) ||
+      q.tfAnswers !== undefined ||
+      q.answers !== undefined ||
+      Boolean(inlineTfAnswers) ||
+      Array.isArray(rawAnswer) ||
+      (typeof rawAnswer === 'string' &&
+        /^([tfTF][\s,|/;-]*){2,6}$/.test(rawAnswer.trim()) &&
+        rawAnswer.trim().replace(/[\s,|/;-]+/g, '').length === opts.length);
+    const multiTfAnswers = hasExplicitMultiTf
+      ? normalizeMultiTfAnswers(candidateTfRaw, opts.length)
+      : null;
+
+    let resolvedType: QuestionType = explicitType ?? 'mcq';
+    let answerIdx = 0;
+    let tfAnswers: boolean[] | undefined;
+
+    if (multiTfAnswers) {
+      resolvedType = 'true_false_multi';
+      tfAnswers = multiTfAnswers;
+      answerIdx = 0;
+    } else if (explicitType === 'true_false_multi' || (explicitType === 'true_false' && opts.length > 2)) {
       return {
         ok: false,
-        error: `প্রশ্ন #${toBanglaDigits(i + 1)}-এর answer অবশ্যই ০ থেকে ৩-এর মধ্যে পূর্ণসংখ্যা হতে হবে।`,
+        error: `প্রশ্ন #${toBanglaDigits(i + 1)}-এর মাল্টি-স্টেম True/False উত্তরের সংখ্যা (${toBanglaDigits(opts.length)}টি) অপশনের সংখ্যার সমান হতে হবে (যেমন [true, false, ...] বা "TFTTF")।`,
       };
+    } else {
+      const parsedIdx = normalizeAnswerIndex(rawAnswer, opts);
+      if (parsedIdx === null) {
+        return {
+          ok: false,
+          error: `প্রশ্ন #${toBanglaDigits(i + 1)}-এর answer অবশ্যই অপশনের সংখ্যা অনুযায়ী (০–${toBanglaDigits(opts.length - 1)}, A–${ENGLISH_OPTION_LABELS[opts.length - 1]}, ক–${BANGLA_OPTION_LABELS[opts.length - 1]} বা true/false) হতে হবে।`,
+        };
+      }
+      answerIdx = parsedIdx;
+      if (
+        opts.length === 2 &&
+        (resolvedType === 'true_false' ||
+          typeof rawAnswer === 'boolean' ||
+          (typeof rawAnswer === 'string' && /^(t|f|true|false|সত্য|মিথ্যা)$/i.test(rawAnswer.trim())))
+      ) {
+        resolvedType = 'true_false';
+      }
     }
 
-    const topic = String(q.topic ?? 'সাধারণ টপিক').trim().slice(0, 200) || 'সাধারণ টপিক';
-    const rawDiff = String(q.difficulty ?? 'মধ্যম').trim().slice(0, 40);
+    const topic =
+      String(q.topic ?? q.chapter ?? q.category ?? 'সাধারণ টপিক')
+        .trim()
+        .slice(0, 500) || 'সাধারণ টপিক';
+    const rawDiff = String(q.difficulty ?? q.level ?? 'মধ্যম')
+      .trim()
+      .slice(0, 80);
     const difficulty = rawDiff || 'মধ্যম';
-    const source = String(q.source ?? 'HSC বোর্ড সিলেবাস').trim().slice(0, 200);
-    const explanation = String(q.explanation ?? '').trim().slice(0, 3000);
+    const source = String(q.source ?? q.reference ?? 'HSC বোর্ড সিলেবাস')
+      .trim()
+      .slice(0, 500);
+    const explanation = String(q.explanation ?? q.exp ?? q.solution ?? '')
+      .trim()
+      .slice(0, 20000);
 
-    validatedQuestions.push({
+    const item: MCQQuestion = {
       id: i + 1,
+      questionType: resolvedType,
       topic,
       difficulty,
       source,
       question: questionText,
-      options: [opts[0], opts[1], opts[2], opts[3]],
+      options: opts,
       answer: answerIdx,
       explanation,
-    });
+    };
+    if (tfAnswers) {
+      item.tfAnswers = tfAnswers;
+    }
+
+    validatedQuestions.push(item);
   }
 
   return {
@@ -615,8 +1001,8 @@ export function parseAndValidateExamJson(
     data: {
       subject,
       examTitle,
-      paper: typeof obj.paper === 'string' ? obj.paper.trim().slice(0, 100) : undefined,
-      chapter: typeof obj.chapter === 'string' ? obj.chapter.trim().slice(0, 150) : undefined,
+      paper: typeof obj.paper === 'string' ? obj.paper.trim().slice(0, 200) : undefined,
+      chapter: typeof obj.chapter === 'string' ? obj.chapter.trim().slice(0, 300) : undefined,
       negativeMarking: parsedNegativeMarking,
       questions: validatedQuestions,
     },

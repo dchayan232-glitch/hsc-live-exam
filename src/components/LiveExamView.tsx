@@ -17,12 +17,16 @@ import {
   createInitialLiveExamState,
   formatClock,
   formatNegativeMarkingShortBn,
+  getOptionLabel,
+  getQuestionTypeBadgeLabel,
   lockAnswerOption,
+  lockTrueFalseStem,
   normalizeNegativeMarking,
   submitLiveExam,
   tickLiveExam,
   toBanglaDigits,
 } from '../utils/examEngine';
+import { FormattedText } from './FormattedText';
 
 interface LiveExamViewProps {
   exam: ExamDocument;
@@ -74,6 +78,12 @@ export const LiveExamView: React.FC<LiveExamViewProps> = ({ exam, student, onCom
 
   const handleSelectOption = (optionIdx: number) => {
     setLiveState((prev) => lockAnswerOption(prev, prev.currentIndex, optionIdx));
+  };
+
+  const handleLockTfStem = (stemIdx: number, value: boolean) => {
+    setLiveState((prev) =>
+      lockTrueFalseStem(prev, prev.currentIndex, stemIdx, value, currentQuestion.options.length)
+    );
   };
 
   const handleJumpTo = (idx: number) => {
@@ -209,10 +219,15 @@ export const LiveExamView: React.FC<LiveExamViewProps> = ({ exam, student, onCom
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
             {/* Per-question header & 30s timer bar */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-600">
+              <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-600">
                 <span className="font-bold text-slate-900 tabular-nums">
                   প্রশ্ন {toBanglaDigits(liveState.currentIndex + 1)} / {toBanglaDigits(totalQuestions)}
                 </span>
+                {getQuestionTypeBadgeLabel(currentQuestion.questionType) && (
+                  <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-800">
+                    {getQuestionTypeBadgeLabel(currentQuestion.questionType)}
+                  </span>
+                )}
                 <span aria-hidden="true">·</span>
                 <span>{currentQuestion.topic}</span>
               </div>
@@ -270,53 +285,126 @@ export const LiveExamView: React.FC<LiveExamViewProps> = ({ exam, student, onCom
 
             {/* Question Text */}
             <h1 className="mt-5 text-lg font-bold leading-relaxed text-slate-900 sm:text-xl">
-              {currentQuestion.question}
+              <FormattedText text={currentQuestion.question} />
             </h1>
 
-            {/* 4 Options with Neutral Blue One-Time Lock */}
-            <div className="mt-6 space-y-3" role="group" aria-label="উত্তরের অপশনসমূহ">
-              {currentQuestion.options.map((optText, optIdx) => {
-                const isSelected = currentAttempt.selectedOption === optIdx;
-                const isDisabled = isLocked || isExpired;
+            {/* Options: Multi-stem True/False OR Single-choice (2..6 options: MCQ / SBA / True-False) */}
+            {currentQuestion.questionType === 'true_false_multi' ? (
+              <div className="mt-6 space-y-3" role="group" aria-label="True/False স্টেমসমূহ">
+                <p className="text-xs font-medium text-slate-500">
+                  প্রতিটি বিবৃতির জন্য T (সত্য) অথবা F (মিথ্যা) লক করুন — সবগুলো লক হলে প্রশ্নটি সম্পন্ন হবে।
+                </p>
+                {currentQuestion.options.map((optText, optIdx) => {
+                  const stemChoice = currentAttempt.tfSelections?.[optIdx] ?? null;
+                  const stemLocked = stemChoice !== null || isLocked || isExpired;
 
-                return (
-                  <button
-                    key={optIdx}
-                    type="button"
-                    disabled={isDisabled}
-                    onClick={() => handleSelectOption(optIdx)}
-                    aria-pressed={isSelected}
-                    className={`flex w-full min-h-[54px] items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-base transition-all ${
-                      isSelected
-                        ? 'border-2 border-blue-600 bg-blue-50 text-blue-950 font-semibold'
-                        : isDisabled
-                        ? 'border-slate-200 bg-slate-50/70 text-slate-500 cursor-not-allowed'
-                        : 'border-slate-300 bg-white text-slate-800 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer active:scale-[0.995]'
-                    }`}
-                  >
-                    <span className="flex items-start gap-3">
-                      <span
-                        className={`mt-0.5 flex h-7 w-7 items-center justify-center rounded-lg text-sm font-bold shrink-0 ${
-                          isSelected
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {BANGLA_OPTION_LABELS[optIdx]}
-                      </span>
-                      <span className="leading-snug">{optText}</span>
-                    </span>
+                  return (
+                    <div
+                      key={optIdx}
+                      className={`flex flex-col gap-3 rounded-xl border px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                        stemChoice !== null
+                          ? 'border-blue-300 bg-blue-50/60'
+                          : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span
+                          className={`mt-0.5 flex h-7 w-7 items-center justify-center rounded-lg text-sm font-bold shrink-0 ${
+                            stemChoice !== null
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {getOptionLabel(optIdx, currentQuestion)}
+                        </span>
+                        <span className="text-sm sm:text-base leading-snug text-slate-800">
+                          <FormattedText text={optText} />
+                        </span>
+                      </div>
 
-                    {isSelected && (
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 shrink-0">
-                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>লকড</span>
+                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                        <button
+                          type="button"
+                          disabled={stemLocked}
+                          onClick={() => handleLockTfStem(optIdx, true)}
+                          aria-pressed={stemChoice === true}
+                          className={`min-h-[40px] min-w-[68px] rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                            stemChoice === true
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : stemLocked
+                              ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                              : 'border-slate-300 bg-white text-slate-700 hover:border-blue-500 hover:bg-blue-50 cursor-pointer'
+                          }`}
+                        >
+                          T · সত্য
+                        </button>
+                        <button
+                          type="button"
+                          disabled={stemLocked}
+                          onClick={() => handleLockTfStem(optIdx, false)}
+                          aria-pressed={stemChoice === false}
+                          className={`min-h-[40px] min-w-[74px] rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                            stemChoice === false
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : stemLocked
+                              ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                              : 'border-slate-300 bg-white text-slate-700 hover:border-blue-500 hover:bg-blue-50 cursor-pointer'
+                          }`}
+                        >
+                          F · মিথ্যা
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="mt-6 space-y-3" role="group" aria-label="উত্তরের অপশনসমূহ">
+                {currentQuestion.options.map((optText, optIdx) => {
+                  const isSelected = currentAttempt.selectedOption === optIdx;
+                  const isDisabled = isLocked || isExpired;
+
+                  return (
+                    <button
+                      key={optIdx}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => handleSelectOption(optIdx)}
+                      aria-pressed={isSelected}
+                      className={`flex w-full min-h-[54px] items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-base transition-all ${
+                        isSelected
+                          ? 'border-2 border-blue-600 bg-blue-50 text-blue-950 font-semibold'
+                          : isDisabled
+                          ? 'border-slate-200 bg-slate-50/70 text-slate-500 cursor-not-allowed'
+                          : 'border-slate-300 bg-white text-slate-800 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer active:scale-[0.995]'
+                      }`}
+                    >
+                      <span className="flex items-start gap-3">
+                        <span
+                          className={`mt-0.5 flex h-7 w-7 items-center justify-center rounded-lg text-sm font-bold shrink-0 ${
+                            isSelected
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {getOptionLabel(optIdx, currentQuestion)}
+                        </span>
+                        <span className="leading-snug">
+                          <FormattedText text={optText} />
+                        </span>
                       </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+
+                      {isSelected && (
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 shrink-0">
+                          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>লকড</span>
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {isExpired && !isLocked && (
               <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">

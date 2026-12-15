@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { Printer, X, FileText, KeyRound } from 'lucide-react';
 import { ExamDocument, getSubjectMeta } from '../types/exam';
 import {
-  BANGLA_OPTION_LABELS,
   formatDurationLabelBn,
   formatNegativeMarkingLabelBn,
+  getOptionLabel,
   getOverallExamSeconds,
+  getQuestionTypeBadgeLabel,
   toBanglaDigits,
 } from '../utils/examEngine';
+import { FormattedText } from './FormattedText';
 
 interface PrintExamModalProps {
   exam: ExamDocument;
@@ -105,7 +107,10 @@ export const PrintExamModal: React.FC<PrintExamModalProps> = ({ exam, onClose })
                     key={q.id}
                     className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-center font-semibold text-slate-900"
                   >
-                    {toBanglaDigits(idx + 1)}. {BANGLA_OPTION_LABELS[q.answer]}
+                    {toBanglaDigits(idx + 1)}.{' '}
+                    {q.questionType === 'true_false_multi' && Array.isArray(q.tfAnswers)
+                      ? q.tfAnswers.map((v) => (v ? 'T' : 'F')).join('')
+                      : getOptionLabel(q.answer, q)}
                   </div>
                 ))}
               </div>
@@ -119,36 +124,77 @@ export const PrintExamModal: React.FC<PrintExamModalProps> = ({ exam, onClose })
                 : 'space-y-5'
             }`}
           >
-            {exam.questions.map((q, idx) => (
-              <article key={q.id} className="print-break-inside-avoid">
-                <p className="text-sm font-bold leading-relaxed text-slate-900">
-                  <span className="tabular-nums">{toBanglaDigits(idx + 1)}.</span> {q.question}
-                </p>
+            {exam.questions.map((q, idx) => {
+              const typeBadge = getQuestionTypeBadgeLabel(q.questionType);
+              const isMultiTf = q.questionType === 'true_false_multi' && Array.isArray(q.tfAnswers);
 
-                <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 pl-4 text-sm text-slate-800">
-                  {q.options.map((opt, optIdx) => {
-                    const isAns = viewMode === 'answerKey' && optIdx === q.answer;
-                    return (
-                      <div
-                        key={optIdx}
-                        className={isAns ? 'font-bold text-emerald-800 underline decoration-emerald-600' : ''}
-                      >
-                        ({BANGLA_OPTION_LABELS[optIdx]}) {opt}
-                      </div>
-                    );
-                  })}
-                </div>
+              return (
+                <article key={q.id} className="print-break-inside-avoid">
+                  <p className="text-sm font-bold leading-relaxed text-slate-900">
+                    <span className="tabular-nums">{toBanglaDigits(idx + 1)}.</span>{' '}
+                    {typeBadge && (
+                      <span className="mr-1.5 inline-block rounded-sm border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-700 align-middle">
+                        {typeBadge}
+                      </span>
+                    )}
+                    <FormattedText text={q.question} />
+                  </p>
 
-                {viewMode === 'answerKey' && (
-                  <div className="mt-2 ml-4 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700 border border-slate-200">
-                    <span className="font-semibold text-slate-900">
-                      সঠিক উত্তর: ({BANGLA_OPTION_LABELS[q.answer]}) · টপিক: {q.topic} · মান: {q.difficulty}
-                    </span>
-                    {q.explanation && <p className="mt-1">ব্যাখ্যা: {q.explanation}</p>}
-                  </div>
-                )}
-              </article>
-            ))}
+                  {isMultiTf ? (
+                    <div className="mt-2 space-y-1 pl-4 text-sm text-slate-800">
+                      {q.options.map((opt, optIdx) => {
+                        const tfVal = q.tfAnswers![optIdx];
+                        return (
+                          <div key={optIdx} className="flex items-start justify-between gap-2">
+                            <span>
+                              ({getOptionLabel(optIdx, q)}) <FormattedText text={opt} />
+                            </span>
+                            <span className="font-mono text-xs font-bold shrink-0 text-slate-700">
+                              {viewMode === 'answerKey'
+                                ? `[${tfVal ? 'T · সত্য' : 'F · মিথ্যা'}]`
+                                : '[ T / F ]'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 pl-4 text-sm text-slate-800">
+                      {q.options.map((opt, optIdx) => {
+                        const isAns = viewMode === 'answerKey' && optIdx === q.answer;
+                        return (
+                          <div
+                            key={optIdx}
+                            className={isAns ? 'font-bold text-emerald-800 underline decoration-emerald-600' : ''}
+                          >
+                            ({getOptionLabel(optIdx, q)}) <FormattedText text={opt} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {viewMode === 'answerKey' && (
+                    <div className="mt-2 ml-4 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700 border border-slate-200">
+                      <span className="font-semibold text-slate-900">
+                        সঠিক উত্তর:{' '}
+                        {isMultiTf
+                          ? q.tfAnswers!
+                              .map((v, i) => `${getOptionLabel(i, q)}:${v ? 'T' : 'F'}`)
+                              .join(', ')
+                          : `(${getOptionLabel(q.answer, q)})`}{' '}
+                        · টপিক: {q.topic} · মান: {q.difficulty}
+                      </span>
+                      {q.explanation && (
+                        <p className="mt-1">
+                          ব্যাখ্যা: <FormattedText text={q.explanation} />
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         </div>
       </div>
